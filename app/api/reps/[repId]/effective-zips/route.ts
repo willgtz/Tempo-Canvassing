@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { getSession } from "@/lib/auth/session";
 import { createClient } from "@/lib/supabase/server";
+import { getCompanyDashboardSections } from "@/lib/dashboard/company-access";
 
 // Powers the "preview what a rep can see" filter on the leads map/list and
 // admin dashboard. visible_zipcodes/teammate_ids (schema.sql) are security
@@ -27,7 +28,10 @@ export async function GET(
 
   if (session.role === "team_lead") {
     const { data: ownTeammateIds } = await supabase.rpc("teammate_ids", { uid: session.userId });
-    const allowed = repId === session.userId || (ownTeammateIds ?? []).includes(repId);
+    let allowed = repId === session.userId || (ownTeammateIds ?? []).includes(repId);
+    // A team lead an admin gave company dashboard access can filter that
+    // dashboard by any rep, same as an admin.
+    if (!allowed) allowed = (await getCompanyDashboardSections(supabase, session)).length > 0;
     if (!allowed) {
       return NextResponse.json({ error: "That rep isn't on any of your teams." }, { status: 403 });
     }

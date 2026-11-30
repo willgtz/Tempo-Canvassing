@@ -11,6 +11,8 @@ import {
   laDateOnly,
 } from "@/lib/dashboard/stats";
 import { RepDashboardClient } from "./rep-dashboard-client";
+import { getCompanyDashboardSections } from "@/lib/dashboard/company-access";
+import { DashboardTabs } from "@/components/dashboard/dashboard-tabs";
 
 function dateOnly(d: Date): string {
   return d.toISOString().slice(0, 10);
@@ -64,6 +66,7 @@ export default async function DashboardPage() {
     { data: doorKnockCountsToday, error: doorKnockTodayError },
     { data: dispositions, error: dispositionsError },
     { data: goalRows, error: goalError },
+    companySections,
   ] = await Promise.all([
     fetchAllRows<DashboardLeadRow>((from, to) =>
       supabase
@@ -79,6 +82,7 @@ export default async function DashboardPage() {
     supabase.rpc("door_knock_counts", { from_date: laToday, to_date: laToday }),
     supabase.from("dispositions").select("id, name, color, sort_order").order("sort_order"),
     supabase.rpc("door_knock_goal_progress"),
+    getCompanyDashboardSections(supabase, session),
   ]);
 
   if (leadsError || doorKnockError || doorKnockTodayError || dispositionsError || goalError) {
@@ -140,12 +144,15 @@ export default async function DashboardPage() {
   };
 
   return (
-    <RepDashboardClient
-      stats={stats}
-      currentGoal={currentGoal}
-      pastGoals={pastGoals}
-      today={laToday}
-      currentUserId={session.userId}
-    />
+    <>
+      {companySections.length > 0 && <DashboardTabs active="mine" />}
+      <RepDashboardClient
+        stats={stats}
+        currentGoal={currentGoal}
+        pastGoals={pastGoals}
+        today={laToday}
+        currentUserId={session.userId}
+      />
+    </>
   );
 }

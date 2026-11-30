@@ -16,6 +16,7 @@ import {
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { CompanyDashboardAccess } from "./company-dashboard-access";
 
 export type ManagedUser = {
   id: string;
@@ -25,8 +26,9 @@ export type ManagedUser = {
   role: UserRole;
   active: boolean;
   manager_id: string | null;
-  can_view_company_leaderboard: boolean;
   excluded_from_leaderboard: boolean;
+  // Team leads only — company dashboard sections an admin gave them.
+  company_dashboard_sections: string[];
   // Set by the invite-user Edge Function on an email-only invite (iOS
   // admin panel) — full_name is a placeholder (the email's local part)
   // until the invited user actually signs in and sets their own name.
@@ -78,9 +80,6 @@ export function RepCard({
   const [role, setRole] = useState<UserRole>(user.role);
   const [active, setActive] = useState(user.active);
   const [managerId, setManagerId] = useState(user.manager_id ?? "");
-  const [canViewCompanyLeaderboard, setCanViewCompanyLeaderboard] = useState(
-    user.can_view_company_leaderboard
-  );
   const [excludedFromLeaderboard, setExcludedFromLeaderboard] = useState(
     user.excluded_from_leaderboard
   );
@@ -165,7 +164,6 @@ export function RepCard({
     setRole(user.role);
     setActive(user.active);
     setManagerId(user.manager_id ?? "");
-    setCanViewCompanyLeaderboard(user.can_view_company_leaderboard);
     setExcludedFromLeaderboard(user.excluded_from_leaderboard);
     setProfileError(null);
     setEditing(false);
@@ -181,7 +179,6 @@ export function RepCard({
         role,
         active,
         managerId: managerId || null,
-        canViewCompanyLeaderboard,
         excludedFromLeaderboard,
       });
       if (!result.ok) {
@@ -322,15 +319,7 @@ export function RepCard({
           </div>
 
           <div className="space-y-1 border-t border-black/10 pt-3 dark:border-white/10">
-            <p className="text-xs font-medium">Door-knock leaderboard</p>
-            <label className="flex items-center gap-1.5 text-sm">
-              <input
-                type="checkbox"
-                checked={canViewCompanyLeaderboard}
-                onChange={(e) => setCanViewCompanyLeaderboard(e.target.checked)}
-              />
-              Can view company-wide door-knock leaderboard
-            </label>
+            <p className="text-xs font-medium">Door-knock visibility</p>
             <label className="flex items-center gap-1.5 text-sm">
               <input
                 type="checkbox"
@@ -340,9 +329,9 @@ export function RepCard({
               Excluded from other people&apos;s leaderboard view
             </label>
             <p className="text-xs text-black/50 dark:text-white/50">
-              To let a specific user see specific other users&apos; door counts
-              (without the full company leaderboard), use Settings →
-              Door-Knock Visibility.
+              Team leads get company-wide door counts through Company dashboard
+              access below. To let a specific user see specific other users&apos;
+              door counts, use Settings → Door-Knock Visibility.
             </p>
           </div>
 
@@ -464,6 +453,10 @@ export function RepCard({
             </div>
           )}
         </div>
+      )}
+
+      {user.role === "team_lead" && !isSelf && (
+        <CompanyDashboardAccess userId={user.id} initialSections={user.company_dashboard_sections} />
       )}
 
       <details className="mt-3 rounded-lg border border-black/10 p-2.5 dark:border-white/10">

@@ -18,6 +18,7 @@ import { Select } from "@/components/ui/input";
 import { createClient } from "@/lib/supabase/client";
 import { exportAppointmentsCsv } from "./actions";
 import { downloadCsv } from "@/lib/csv";
+import { DASHBOARD_SECTIONS } from "@/lib/dashboard/company-sections";
 import {
   countInLastDays,
   countByDisposition,
@@ -71,36 +72,6 @@ type Team = { id: string; name: string };
 type TeamMembership = { user_id: string; team_id: string };
 type LeadNameRow = { id: string; first_name: string | null; last_name: string | null };
 
-const WIDGETS = [
-  { id: "total", label: "Total leads" },
-  { id: "last7", label: "Created in last 7 days" },
-  { id: "last30", label: "Created in last 30 days" },
-  { id: "activeReps", label: "Active reps" },
-  { id: "withoutLocation", label: "Leads without a location" },
-  { id: "manual", label: "Manually entered leads" },
-  { id: "orphanZips", label: "Zips with no rep assigned" },
-  { id: "neverKnocked", label: "Leads never knocked (no disposition, no notes)" },
-  { id: "neverKnockedByZip", label: "Never-knocked leads by zip" },
-  { id: "avgTimeToFirstKnock", label: "Average time to first knock" },
-  { id: "trend", label: "Leads created — 30-day trend" },
-  { id: "dispositionMixByRep", label: "Disposition mix by rep (last 30 days)" },
-  { id: "callbackFollowThrough", label: "Callback follow-through rate" },
-  { id: "disposition", label: "Leads by disposition" },
-  { id: "byRep", label: "Leads by rep" },
-  { id: "doorsKnockedToday", label: "Doors knocked by rep (pick a day)" },
-  { id: "doorsKnocked", label: "Doors knocked by rep (by month)" },
-  { id: "doorsKnockedRange", label: "Doors knocked by rep (custom range)" },
-  { id: "doorKnockGoals", label: "Door-knock goals by rep" },
-  { id: "zip", label: "Leads by zip" },
-  { id: "totalAppts", label: "Total appointments" },
-  { id: "stuckAssigned", label: "Appointments stuck in Assigned (no closer notes)" },
-  { id: "apptsByOpener", label: "Appointments by opener" },
-  { id: "apptsByCloser", label: "Appointments by closer (outcome breakdown)" },
-  { id: "apptStatusBreakdown", label: "Appointment status breakdown (company %)" },
-  { id: "openerConversion", label: "Opener → closer conversion" },
-  { id: "staleAppts", label: "Stale appointments (past due, still Assigned)" },
-  { id: "knocksToApptRate", label: "Knocks → appointment rate" },
-];
 
 export function AdminDashboardClient({
   leads,
@@ -120,6 +91,7 @@ export function AdminDashboardClient({
   teams,
   leadNames,
   today,
+  allowedSections,
 }: {
   leads: StatLead[];
   doorKnockCounts: DoorKnockCount[];
@@ -138,6 +110,10 @@ export function AdminDashboardClient({
   teams: Team[];
   leadNames: LeadNameRow[];
   today: string;
+  // Set for a team lead's read-only Company tab: only these sections
+  // show, with no links into appointments and no CSV export. Omitted
+  // for admins, who see everything.
+  allowedSections?: string[];
 }) {
   const [repFilter, setRepFilter] = useState("all");
   const [zipFilter, setZipFilter] = useState("all");
@@ -158,7 +134,16 @@ export function AdminDashboardClient({
     const preferred = dispositions.find((d) => /^(follow up|callback)$/i.test(d.name));
     return preferred?.name ?? dispositions[0]?.name ?? "";
   });
-  const { isVisible, toggle } = useWidgetVisibility("admin-dashboard-hidden-widgets");
+  const isCompanyView = allowedSections !== undefined;
+  const allowed = useMemo(() => (allowedSections ? new Set(allowedSections) : null), [allowedSections]);
+  const widgets = useMemo(
+    () => DASHBOARD_SECTIONS.filter((s) => !allowed || allowed.has(s.id)).map(({ id, label }) => ({ id, label })),
+    [allowed]
+  );
+  const { isVisible: isWidgetVisible, toggle } = useWidgetVisibility(
+    isCompanyView ? "company-dashboard-hidden-widgets" : "admin-dashboard-hidden-widgets"
+  );
+  const isVisible = (id: string) => (!allowed || allowed.has(id)) && isWidgetVisible(id);
 
   const dispositionById = useMemo(
     () => new Map(dispositions.map((d) => [d.id, d])),
@@ -685,12 +670,12 @@ export function AdminDashboardClient({
     <div className="mx-auto w-full max-w-6xl space-y-6 p-6">
       <div className="flex flex-wrap items-start justify-between gap-4">
         <div>
-          <h1 className="text-xl font-semibold">Dashboard</h1>
+          <h1 className="text-xl font-semibold">{isCompanyView ? "Company dashboard" : "Dashboard"}</h1>
           <p className="text-sm text-black/60 dark:text-white/60">
-            Company-wide stats. Filter down to a specific rep or zip.
+            Company-wide stats. Filter down to a specific rep{zipOptions.length > 0 ? " or zip" : ""}.
           </p>
         </div>
-        <WidgetCustomizeMenu widgets={WIDGETS} isVisible={isVisible} onToggle={toggle} />
+        <WidgetCustomizeMenu widgets={widgets} isVisible={isWidgetVisible} onToggle={toggle} />
       </div>
 
       <Card className="flex flex-wrap items-end gap-3 p-3">
@@ -711,17 +696,19 @@ export function AdminDashboardClient({
             <p className="text-xs text-red-600 dark:text-red-400">{repPreviewError}</p>
           )}
         </div>
-        <div className="space-y-1">
-          <label className="text-xs font-medium">Zip</label>
-          <Select value={zipFilter} onChange={(e) => setZipFilter(e.target.value)} className="block">
-            <option value="all">All zips</option>
-            {zipOptions.map((z) => (
-              <option key={z} value={z}>
-                {z}
-              </option>
-            ))}
-          </Select>
-        </div>
+        {zipOptions.length > 0 && (
+          <div className="space-y-1">
+            <label className="text-xs font-medium">Zip</label>
+            <Select value={zipFilter} onChange={(e) => setZipFilter(e.target.value)} className="block">
+              <option value="all">All zips</option>
+              {zipOptions.map((z) => (
+                <option key={z} value={z}>
+                  {z}
+                </option>
+              ))}
+            </Select>
+          </div>
+        )}
         {(repFilter !== "all" || zipFilter !== "all") && (
           <Button
             type="button"
@@ -1011,9 +998,11 @@ export function AdminDashboardClient({
                 <input type="checkbox" checked={viewByTeam} onChange={(e) => setViewByTeam(e.target.checked)} />
                 View by team
               </label>
-              <Button type="button" variant="secondary" size="sm" onClick={handleExportCsv} disabled={isExporting}>
-                {isExporting ? "Exporting…" : "Export CSV"}
-              </Button>
+              {!isCompanyView && (
+                <Button type="button" variant="secondary" size="sm" onClick={handleExportCsv} disabled={isExporting}>
+                  {isExporting ? "Exporting…" : "Export CSV"}
+                </Button>
+              )}
             </div>
           </div>
           {!apptRangeValid && (
@@ -1229,12 +1218,16 @@ export function AdminDashboardClient({
                       .map((a) => (
                         <tr key={a.id} className="border-t border-black/5 dark:border-white/10">
                           <td className="px-3 py-2">
-                            <Link
-                              href={`/admin/appointments?appointment=${a.id}`}
-                              className="underline decoration-black/30 underline-offset-2 hover:decoration-black dark:decoration-white/30 dark:hover:decoration-white"
-                            >
-                              {leadNameById.get(a.lead_id) ?? "Lead"}
-                            </Link>
+                            {isCompanyView ? (
+                              leadNameById.get(a.lead_id) ?? "Lead"
+                            ) : (
+                              <Link
+                                href={`/admin/appointments?appointment=${a.id}`}
+                                className="underline decoration-black/30 underline-offset-2 hover:decoration-black dark:decoration-white/30 dark:hover:decoration-white"
+                              >
+                                {leadNameById.get(a.lead_id) ?? "Lead"}
+                              </Link>
+                            )}
                           </td>
                           <td className="px-3 py-2">{new Date(a.scheduled_at).toLocaleString()}</td>
                           <td className="px-3 py-2">{statusNameById.get(a.status_id) ?? "Unknown"}</td>

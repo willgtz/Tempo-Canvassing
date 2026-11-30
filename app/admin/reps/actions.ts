@@ -5,6 +5,7 @@ import { headers } from "next/headers";
 import { getAdminSession } from "@/lib/auth/admin";
 import { createClient } from "@/lib/supabase/server";
 import { createAdminClient } from "@/lib/supabase/admin";
+import { DASHBOARD_SECTION_IDS } from "@/lib/dashboard/company-sections";
 
 export type AddRepInput = {
   fullName: string;
@@ -26,7 +27,6 @@ export type UpdateUserInput = {
   role: UserRole;
   active: boolean;
   managerId: string | null;
-  canViewCompanyLeaderboard: boolean;
   excludedFromLeaderboard: boolean;
 };
 
@@ -254,7 +254,6 @@ export async function updateUser(
       role: input.role,
       active: input.active,
       manager_id: input.managerId,
-      can_view_company_leaderboard: input.canViewCompanyLeaderboard,
       excluded_from_leaderboard: input.excludedFromLeaderboard,
     })
     .eq("id", userId);
@@ -669,5 +668,31 @@ export async function unassignAllZips(userId: string): Promise<UnassignZipResult
   revalidatePath("/admin/reps/manage");
   revalidatePath("/admin/reps/inactive");
   revalidatePath("/admin/reps/add");
+  return { ok: true };
+}
+
+// Which company dashboard sections a team lead can see on their
+// read-only Company tab. An empty list removes their access.
+export async function setCompanyDashboardSections(
+  userId: string,
+  sections: string[]
+): Promise<{ ok: true } | { ok: false; error: string }> {
+  const session = await getAdminSession();
+  if (!session) return { ok: false, error: "Unauthorized" };
+
+  const supabase = await createClient();
+  const { data: target } = await supabase.from("profiles").select("role").eq("id", userId).single();
+  if (target?.role !== "team_lead") return { ok: false, error: "Only team leads can be given company dashboard access." };
+
+  const valid = Array.from(new Set(sections.filter((id) => DASHBOARD_SECTION_IDS.has(id))));
+  const { error } = valid.length
+    ? await supabase
+        .from("company_dashboard_access")
+        .upsert({ user_id: userId, sections: valid, updated_by: session.userId, updated_at: new Date().toISOString() })
+    : await supabase.from("company_dashboard_access").delete().eq("user_id", userId);
+  if (error) return { ok: false, error: error.message };
+
+  revalidatePath("/admin/reps/manage");
+  revalidatePath("/admin/reps/inactive");
   return { ok: true };
 }

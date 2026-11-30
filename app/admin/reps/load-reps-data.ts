@@ -16,11 +16,12 @@ export async function loadRepsData() {
     { data: leadZipRows, error: leadZipsError },
     { data: teams, error: teamsError },
     { data: memberships, error: membershipsError },
+    { data: companyAccess, error: companyAccessError },
   ] = await Promise.all([
     supabase
       .from("profiles")
       .select(
-        "id, full_name, email, phone, role, active, manager_id, can_view_company_leaderboard, excluded_from_leaderboard, name_pending"
+        "id, full_name, email, phone, role, active, manager_id, excluded_from_leaderboard, name_pending"
       )
       .order("full_name"),
     supabase
@@ -52,10 +53,11 @@ export async function loadRepsData() {
     ),
     supabase.from("teams").select("id, name").order("name"),
     supabase.from("team_memberships").select("user_id, team_id"),
+    supabase.from("company_dashboard_access").select("user_id, sections"),
   ]);
 
   const loadError =
-    error ?? assignmentsError ?? historyError ?? leadZipsError ?? teamsError ?? membershipsError ?? null;
+    error ?? assignmentsError ?? historyError ?? leadZipsError ?? teamsError ?? membershipsError ?? companyAccessError ?? null;
 
   const managerOptions = (profiles ?? []).filter((p) =>
     ["team_lead", "admin", "super_admin"].includes(p.role)
@@ -122,9 +124,11 @@ export async function loadRepsData() {
     .map(([zipcode, leadCount]) => ({ zipcode, leadCount }))
     .sort((a, b) => b.leadCount - a.leadCount);
 
+  const sectionsByUser = new Map((companyAccess ?? []).map((a) => [a.user_id as string, a.sections as string[]]));
+
   return {
     error: loadError,
-    profiles: profiles ?? [],
+    profiles: (profiles ?? []).map((p) => ({ ...p, company_dashboard_sections: sectionsByUser.get(p.id) ?? [] })),
     managerOptions,
     nameById,
     assignmentsByUser,
