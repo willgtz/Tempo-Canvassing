@@ -9,6 +9,11 @@ import { geocodeAddress } from "@/lib/geocode/google";
 import type { Lead } from "./types";
 import type { SpecialLeadDetails } from "@/lib/special-lists";
 
+// Actions used while canvassing don't call revalidatePath("/leads"): the
+// leads page updates its own state from the result, and revalidating
+// re-renders the whole page into the response — every lead the rep can
+// see, thousands of rows — making each save slow on a phone.
+
 export type UpdateDispositionResult = { ok: true } | { ok: false; error: string };
 
 // Any authenticated user who can currently see the lead can change its
@@ -90,7 +95,6 @@ export async function updateLeadDisposition(
     return { ok: false, error: `Saved, but failed to record history: ${historyError.message}` };
   }
 
-  revalidatePath("/leads");
   return { ok: true };
 }
 
@@ -152,7 +156,6 @@ export async function updateLeadLocation(
     return { ok: false, error: `Saved, but failed to record history: ${historyError.message}` };
   }
 
-  revalidatePath("/leads");
   return { ok: true };
 }
 
@@ -184,7 +187,6 @@ export async function updateLeadPriorSaleDate(
     return { ok: false, error: error.message };
   }
 
-  revalidatePath("/leads");
   return { ok: true };
 }
 
@@ -246,7 +248,6 @@ export async function updateLeadName(
     return { ok: false, error: error.message };
   }
 
-  revalidatePath("/leads");
   return { ok: true };
 }
 
@@ -393,7 +394,6 @@ export async function addManualLead(input: AddManualLeadInput): Promise<AddManua
     });
   }
 
-  revalidatePath("/leads");
   return { ok: true, lead: { ...data, entered_by_name: session.fullName } };
 }
 
@@ -509,7 +509,6 @@ export async function submitAppointment(
     profiles: { full_name: string } | null;
   };
 
-  revalidatePath("/leads");
   return { ok: true, updatedLead: { ...rest, entered_by_name: profiles?.full_name ?? null } };
 }
 
@@ -550,7 +549,6 @@ export async function addLeadNote(
     return { ok: false, error: error?.message ?? "Failed to add note." };
   }
 
-  revalidatePath("/leads");
   return {
     ok: true,
     note: {

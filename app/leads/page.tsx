@@ -149,6 +149,7 @@ export default async function LeadsPage() {
   return (
     <LeadsExplorer
       leads={transformedLeads}
+      loadId={crypto.randomUUID()}
       dispositions={(dispositions ?? []) as Disposition[]}
       profiles={(profiles ?? []) as Profile[]}
       appointmentFormFields={(appointmentFormFields ?? []) as AppointmentFormField[]}

@@ -11,7 +11,7 @@ import { useDuoScreen } from "@/lib/use-duo-screen";
 import { findClosestTapTarget, isTapGesture, TOUCH_TAP_REACH_PX } from "@/lib/map-tap-target";
 import type { Disposition, Lead } from "./types";
 import type { SpecialList } from "@/lib/special-lists";
-import { STAR_PATH, StarIcon } from "./star-icon";
+import { STAR_PATH } from "./star-icon";
 
 const STREETS_STYLE = "mapbox://styles/mapbox/streets-v12";
 const SATELLITE_STYLE = "mapbox://styles/mapbox/satellite-streets-v12";
@@ -89,11 +89,14 @@ const CLUSTER_RADIUS_SMALL = 16;
 const CLUSTER_RADIUS_MEDIUM = 20;
 const CLUSTER_RADIUS_LARGE = 26;
 const CIRCLE_STROKE_WIDTH = 2.5;
+const SELECTED_PIN_RADIUS = 14;
+const SELECTED_STROKE_WIDTH = 2;
 const TOUCH_TAP_SEARCH_PX = CLUSTER_RADIUS_LARGE + CIRCLE_STROKE_WIDTH + TOUCH_TAP_REACH_PX;
 // How long after a touch tap the browser's own click for it is ignored.
 const LATE_CLICK_WINDOW_MS = 1000;
 
 function visibleRadius(properties: Record<string, unknown> | null): number {
+  if (Number(properties?.routeOrder) > 0) return SELECTED_PIN_RADIUS + SELECTED_STROKE_WIDTH;
   if (!properties?.cluster) return PIN_RADIUS + CIRCLE_STROKE_WIDTH;
   const count = properties.point_count as number;
   const radius = count >= 50 ? CLUSTER_RADIUS_LARGE : count >= 10 ? CLUSTER_RADIUS_MEDIUM : CLUSTER_RADIUS_SMALL;
@@ -109,16 +112,17 @@ type TappedFeature = {
 };
 
 const TAP_LAYERS = ["clusters", "unclustered-point", "special-point"];
+const ROUTE_TAP_LAYERS = ["route-point", "route-special-point", "route-selected-point"];
 
 // On touch screens, finds the closest pin or cluster around a tap. A mouse
 // click keeps Mapbox's exact hit on the circle.
-function findTouchTarget(map: MapboxMap, point: { x: number; y: number }): TappedFeature | null {
+function findTouchTarget(map: MapboxMap, point: { x: number; y: number }, layers: string[]): TappedFeature | null {
   const nearby = map.queryRenderedFeatures(
     [
       [point.x - TOUCH_TAP_SEARCH_PX, point.y - TOUCH_TAP_SEARCH_PX],
       [point.x + TOUCH_TAP_SEARCH_PX, point.y + TOUCH_TAP_SEARCH_PX],
     ],
-    { layers: TAP_LAYERS }
+    { layers }
   ) as unknown as TappedFeature[];
   return findClosestTapTarget(
     point.x,
@@ -135,11 +139,9 @@ function findTouchTarget(map: MapboxMap, point: { x: number; y: number }): Tappe
 // behavior — chosen specifically over hand-rolled clustering (like the
 // grid-bucketing approach built for iOS, since MapKit has no native
 // clustering either) because Mapbox GL JS does have real clustering
-// support, so there's no reason to reimplement it manually here. Falls
-// back to plain React <Marker> components only in select mode (route
-// building), which needs numbered badges and per-pin click targets that
-// a GPU circle layer can't render — select mode never has enough pins on
-// screen at once for that to be a performance concern.
+// support, so there's no reason to reimplement it manually here. Select
+// mode (route building) uses its own unclustered source — see
+// ROUTE_LAYERS.
 const CLUSTER_LAYER: CircleLayerSpecification = {
   id: "clusters",
   type: "circle",
@@ -203,6 +205,63 @@ const SPECIAL_LAYER: SymbolLayerSpecification = {
     "icon-ignore-placement": true,
   },
 };
+
+// Route building: every lead as its own pin (no clusters, so any one can
+// be picked), with picked ones drawn as black badges numbered in pick
+// order. GPU layers, not one React <Marker> per lead — a rep can see
+// thousands of leads, and that many DOM markers dropped panning to a few
+// frames a second on a throttled phone-sized test.
+const ROUTE_LAYERS: (CircleLayerSpecification | SymbolLayerSpecification)[] = [
+  {
+    id: "route-point",
+    type: "circle",
+    source: "route-leads",
+    filter: ["all", ["==", ["get", "routeOrder"], 0], ["!", ["get", "isSpecial"]]],
+    paint: {
+      "circle-color": ["get", "color"],
+      "circle-radius": PIN_RADIUS,
+      "circle-stroke-width": CIRCLE_STROKE_WIDTH,
+      "circle-stroke-color": ["case", ["get", "isManual"], "#000000", "#ffffff"],
+    },
+  },
+  {
+    id: "route-special-point",
+    type: "symbol",
+    source: "route-leads",
+    filter: ["all", ["==", ["get", "routeOrder"], 0], ["get", "isSpecial"]],
+    layout: {
+      "icon-image": ["concat", STAR_IMAGE_PREFIX, ["get", "color"]],
+      "icon-allow-overlap": true,
+      "icon-ignore-placement": true,
+    },
+  },
+  {
+    id: "route-selected-point",
+    type: "circle",
+    source: "route-leads",
+    filter: [">", ["get", "routeOrder"], 0],
+    paint: {
+      "circle-color": "#000000",
+      "circle-radius": SELECTED_PIN_RADIUS,
+      "circle-stroke-width": SELECTED_STROKE_WIDTH,
+      "circle-stroke-color": "#ffffff",
+    },
+  },
+  {
+    id: "route-selected-order",
+    type: "symbol",
+    source: "route-leads",
+    filter: [">", ["get", "routeOrder"], 0],
+    layout: {
+      "text-field": ["to-string", ["get", "routeOrder"]],
+      "text-size": 12,
+      "text-font": ["DIN Pro Bold", "Arial Unicode MS Bold"],
+      "text-allow-overlap": true,
+      "text-ignore-placement": true,
+    },
+    paint: { "text-color": "#ffffff" },
+  },
+];
 
 function drawStarImage(color: string) {
   const size = STAR_ICON_PX * STAR_IMAGE_PIXEL_RATIO;
@@ -531,6 +590,19 @@ export function LeadsMap({
     [locatedLeads, dispositionById, specialListById]
   );
 
+  // Route building's pins, with each picked lead's 1-based pick order
+  // (0 = not picked). Picked leads go last so their badges draw on top.
+  const routeGeojson = useMemo(() => {
+    if (!selectMode) return null;
+    const order = new globalThis.Map(selectedLeadIds.map((id, i) => [id, i + 1]));
+    const features = geojson.features.map((f) => ({
+      ...f,
+      properties: { ...f.properties, routeOrder: order.get(f.properties.leadId) ?? 0 },
+    }));
+    features.sort((a, b) => a.properties.routeOrder - b.properties.routeOrder);
+    return { type: "FeatureCollection" as const, features };
+  }, [selectMode, selectedLeadIds, geojson]);
+
   const activateFeature = useCallback(
     (feature: TappedFeature, map: MapboxMap) => {
       if (feature.properties?.cluster) {
@@ -562,18 +634,21 @@ export function LeadsMap({
       if (!map) return;
       const isTouch = window.matchMedia("(pointer: coarse)").matches;
       if (isTouch && Date.now() - lastTouchTapAtRef.current < LATE_CLICK_WINDOW_MS) return;
-      const feature = isTouch ? findTouchTarget(map, e.point) : (e.features?.[0] as TappedFeature | undefined);
+      const feature = isTouch
+        ? findTouchTarget(map, e.point, selectMode ? ROUTE_TAP_LAYERS : TAP_LAYERS)
+        : (e.features?.[0] as TappedFeature | undefined);
       if (feature) activateFeature(feature, map);
     },
-    [activateFeature]
+    [activateFeature, selectMode]
   );
 
   // On a real iPhone Duo, Mapbox's click event often never ran for a perfectly
   // still tap on a pin, so touch screens read the tap from the touch events
-  // themselves. Listens on the canvas so route-building markers keep their own
-  // taps.
+  // themselves. Listens on the canvas so the dragged staging marker keeps its
+  // own touches.
   useEffect(() => {
-    if (!loaded || selectMode || isStaging || !window.matchMedia("(pointer: coarse)").matches) return;
+    if (!loaded || isStaging || !window.matchMedia("(pointer: coarse)").matches) return;
+    const tapLayers = selectMode ? ROUTE_TAP_LAYERS : TAP_LAYERS;
     const map = mapRef.current?.getMap();
     if (!map) return;
     const canvas = map.getCanvas();
@@ -606,7 +681,7 @@ export function LeadsMap({
       if (!isTapGesture({ ...finished, heldMs: performance.now() - finished.at })) return;
 
       lastTouchTapAtRef.current = Date.now();
-      const feature = findTouchTarget(map!, pointIn(e.changedTouches[0]));
+      const feature = findTouchTarget(map!, pointIn(e.changedTouches[0]), tapLayers);
       if (!feature) return;
       // Stops the browser's own click from landing on the panel that's about to
       // open under the finger, which would close it again.
@@ -872,8 +947,8 @@ export function LeadsMap({
         });
         setLoaded(true);
       }}
-      interactiveLayerIds={selectMode || isStaging ? [] : TAP_LAYERS}
-      onClick={selectMode || isStaging ? undefined : handleClick}
+      interactiveLayerIds={isStaging ? [] : selectMode ? ROUTE_TAP_LAYERS : TAP_LAYERS}
+      onClick={isStaging ? undefined : handleClick}
       onError={(e) => {
         console.error("Mapbox error:", e.error);
         setMapError(e.error?.message ?? "unknown error — check console");
@@ -917,45 +992,15 @@ export function LeadsMap({
         </Marker>
       )}
 
-      {/* Select mode (route building) skips clustering entirely — picking
-          leads for a route needs a real per-pin click target and numbered
-          badges showing selection order, neither of which a GPU circle
-          layer can render. Never enough pins on screen during active
-          selection for plain DOM markers to be a performance problem. */}
-      {selectMode &&
-        locatedLeads.map((lead) => {
-          const selectionIndex = selectedLeadIds.indexOf(lead.id);
-          const isSelected = selectionIndex !== -1;
-          const disposition = lead.disposition_id ? dispositionById.get(lead.disposition_id) : undefined;
-          const specialList = lead.special_list_id ? specialListById.get(lead.special_list_id) : undefined;
-          return (
-            <Marker
-              key={lead.id}
-              longitude={lead.lng}
-              latitude={lead.lat}
-              onClick={(e) => {
-                e.originalEvent.stopPropagation();
-                onTogglePin(lead.id);
-              }}
-            >
-              {isSelected ? (
-                <div className="flex h-7 w-7 cursor-pointer items-center justify-center rounded-full border-2 border-white bg-black text-xs font-bold text-white shadow">
-                  {selectionIndex + 1}
-                </div>
-              ) : specialList ? (
-                <StarIcon color={specialList.color} className="h-[30px] w-[30px] cursor-pointer drop-shadow" />
-              ) : (
-                <div
-                  className="h-[22px] w-[22px] cursor-pointer rounded-full shadow"
-                  style={{
-                    backgroundColor: disposition?.color ?? DEFAULT_COLOR,
-                    border: lead.is_manual ? "2.5px dashed #000000" : "2.5px solid #ffffff",
-                  }}
-                />
-              )}
-            </Marker>
-          );
-        })}
+      {/* Route building: every lead unclustered, picked ones numbered —
+          see ROUTE_LAYERS. */}
+      {selectMode && routeGeojson && (
+        <Source id="route-leads" type="geojson" data={routeGeojson}>
+          {ROUTE_LAYERS.map((layer) => (
+            <Layer key={layer.id} {...layer} />
+          ))}
+        </Source>
+      )}
 
       {/* The one pin being placed/moved — Mapbox's own Marker dragging
           (not the flaky HTML5 drag-and-drop API) handles mouse AND touch

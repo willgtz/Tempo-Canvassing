@@ -33,8 +33,16 @@ const REGULAR_LIST_KEY = "regular";
 // constraint in itself.
 const MAX_ROUTE_STOPS = 100;
 
+// Lead saves (disposition, note, name, …) update this page's own state
+// instead of reloading the page — a reload re-sends every lead the rep
+// can see (thousands) to their phone after every tap. Browser back/forward
+// re-shows the page from Next's cache, with the leads as first loaded, so
+// the edited list is kept here and reused when that same load comes back.
+let lastLeadsState: { loadId: string; leads: Lead[] } | null = null;
+
 export function LeadsExplorer({
   leads,
+  loadId,
   dispositions,
   profiles,
   appointmentFormFields,
@@ -49,6 +57,9 @@ export function LeadsExplorer({
   specialListAccess,
 }: {
   leads: Lead[];
+  // Different on every server load of the page; the same when back/forward
+  // re-shows a cached one.
+  loadId: string;
   dispositions: Disposition[];
   profiles: Profile[];
   appointmentFormFields: AppointmentFormField[];
@@ -80,7 +91,12 @@ export function LeadsExplorer({
   const [updatedTo, setUpdatedTo] = useState("");
   const [addressQuery, setAddressQuery] = useState("");
   const [appliedAddressQuery, setAppliedAddressQuery] = useState("");
-  const [leadsState, setLeadsState] = useState(leads);
+  const [leadsState, setLeadsState] = useState(() =>
+    lastLeadsState?.loadId === loadId ? lastLeadsState.leads : leads
+  );
+  useEffect(() => {
+    lastLeadsState = { loadId, leads: leadsState };
+  }, [loadId, leadsState]);
   // Deep-link support for "Go to Lead" (appointment detail panels) —
   // /leads?lead=<id> opens straight to that lead's detail panel and
   // (in map view) flies the map to it, instead of landing on the
