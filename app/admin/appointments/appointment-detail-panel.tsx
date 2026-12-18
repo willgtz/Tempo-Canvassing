@@ -31,6 +31,8 @@ import type { AppointmentFormField } from "@/app/leads/types";
 import { StatusSelect } from "./status-select";
 import { SendHicSection } from "@/app/appointments/send-hic/send-hic-section";
 import { SiteSurveySection } from "@/app/site-surveys/ui/site-survey-section";
+import { ExtrasPlaceholder } from "@/app/appointments/extras-placeholder";
+import type { ExtrasStatus } from "@/app/appointments/use-appointment-extras";
 import type { Hic, HicFinancingType } from "@/app/appointments/send-hic/types";
 import { LinkifiedText } from "@/components/linkified-text";
 
@@ -67,6 +69,8 @@ export function AppointmentDetailPanel({
   currentUserId,
   hicFinancingTypes,
   hics,
+  extrasStatus,
+  onRetryExtras,
   onClose,
   onAppointmentUpdated,
   onAssignmentsUpdated,
@@ -87,6 +91,9 @@ export function AppointmentDetailPanel({
   currentUserId: string;
   hicFinancingTypes: HicFinancingType[];
   hics: Hic[];
+  // Notes and HICs load when the panel opens (use-appointment-extras.ts).
+  extrasStatus: ExtrasStatus;
+  onRetryExtras: () => void;
   onClose: () => void;
   onAppointmentUpdated: (updated: Appointment) => void;
   onAssignmentsUpdated: (newAssignments: AppointmentAssignment[]) => void;
@@ -571,8 +578,11 @@ export function AppointmentDetailPanel({
         </div>
 
         <div className="space-y-3 border-t border-black/10 pt-3 dark:border-white/10">
-          {!submissionNoteText && notes.length === 0 && (
-            <p className="text-xs italic text-black/40 dark:text-white/40">No notes yet.</p>
+          {extrasStatus !== "ready" && notes.length === 0 ? (
+            <ExtrasPlaceholder status={extrasStatus} label="notes" onRetry={onRetryExtras} />
+          ) : (
+            !submissionNoteText &&
+            notes.length === 0 && <p className="text-xs italic text-black/40 dark:text-white/40">No notes yet.</p>
           )}
 
           {/* The note typed into the submission form itself — shown with
@@ -713,16 +723,26 @@ export function AppointmentDetailPanel({
             reads as "just above Delete" rather than something that could
             get reordered away from a predictable spot. Mirrors the
             rep-facing panel's own "right before Notes" placement. */}
-        <SendHicSection
-          appointment={appointment}
-          lead={lead}
-          financingTypes={hicFinancingTypes}
-          existingHics={hics}
-          onHicChanged={onHicChanged}
-          isAdmin={true}
-        />
+        {/* Waits for the HICs so Send HIC can't start a duplicate draft
+            and the survey section checks the right signed HIC. */}
+        {extrasStatus === "ready" ? (
+          <>
+            <SendHicSection
+              appointment={appointment}
+              lead={lead}
+              financingTypes={hicFinancingTypes}
+              existingHics={hics}
+              onHicChanged={onHicChanged}
+              isAdmin={true}
+            />
 
-        <SiteSurveySection appointmentId={appointment.id} hicKey={hics.map((h) => `${h.id}:${h.status}`).join(",")} />
+            <SiteSurveySection appointmentId={appointment.id} hicKey={hics.map((h) => `${h.id}:${h.status}`).join(",")} />
+          </>
+        ) : (
+          <div className="mt-6 border-t border-black/10 pt-4 dark:border-white/10">
+            <ExtrasPlaceholder status={extrasStatus} label="HICs" onRetry={onRetryExtras} />
+          </div>
+        )}
 
         <div className="mt-6 border-t border-black/10 pt-4 dark:border-white/10">
           <button

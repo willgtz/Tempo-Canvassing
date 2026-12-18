@@ -1,33 +1,10 @@
 import { createClient } from "@/lib/supabase/server";
 import { getAdminSession } from "@/lib/auth/admin";
 import { AppointmentsExplorer } from "./appointments-explorer";
-import type {
-  ActiveProfile,
-  Appointment,
-  AppointmentAssignment,
-  AppointmentLead,
-  AppointmentNote,
-  AppointmentStatus,
-} from "./types";
+import { loadAppointmentsWithPeople } from "./load-appointments";
+import type { ActiveProfile, Appointment, AppointmentLead, AppointmentStatus } from "./types";
 import type { AppointmentFormField } from "@/app/leads/types";
-import type { Hic, HicFinancingType } from "@/app/appointments/send-hic/types";
-
-type AssignmentJoinRow = {
-  id: string;
-  appointment_id: string;
-  user_id: string;
-  role: "opener" | "closer";
-  profiles: { full_name: string } | null;
-};
-
-type NoteJoinRow = {
-  id: string;
-  appointment_id: string;
-  user_id: string;
-  note: string;
-  created_at: string;
-  profiles: { full_name: string } | null;
-};
+import type { HicFinancingType } from "@/app/appointments/send-hic/types";
 
 // Fallback if appointment_detail_sections is empty (e.g. migration not
 // yet run) — matches the seeded default in schema.sql exactly.
@@ -45,20 +22,18 @@ export default async function AppointmentsPage() {
 
   const supabase = await createClient();
 
+  // One round: appointments (with their leads and assignments) and the
+  // lookup tables load together. Notes and HICs load when an appointment
+  // is opened (app/appointments/use-appointment-extras.ts).
   const [
-    { data: appointments, error: apptError },
+    { appointments, leads, assignments, error: apptError },
     { data: statuses, error: statusError },
     { data: formFields },
     { data: activeProfiles },
     { data: detailSections },
     { data: hicFinancingTypes },
   ] = await Promise.all([
-    supabase
-      .from("appointments")
-      .select(
-        "id, lead_id, scheduled_at, status_id, custom_field_responses, created_by, created_at, updated_at, deal_submitted_at, origin_appointment_id"
-      )
-      .order("scheduled_at", { ascending: true }),
+    loadAppointmentsWithPeople(supabase),
     supabase
       .from("appointment_statuses")
       .select("id, name, color, sort_order, is_default")
@@ -84,55 +59,6 @@ export default async function AppointmentsPage() {
     );
   }
 
-  const leadIds = Array.from(new Set((appointments ?? []).map((a) => a.lead_id)));
-  const appointmentIds = (appointments ?? []).map((a) => a.id);
-
-  const [{ data: leads }, { data: assignmentRows }, { data: noteRows }, { data: hicRows }] = await Promise.all([
-    leadIds.length
-      ? supabase
-          .from("leads")
-          .select("id, first_name, last_name, address_line, city, state, zipcode, phone, lat, lng")
-          .in("id", leadIds)
-      : Promise.resolve({ data: [] as AppointmentLead[] }),
-    appointmentIds.length
-      ? supabase
-          .from("appointment_assignments")
-          .select("id, appointment_id, user_id, role, profiles!user_id(full_name)")
-          .in("appointment_id", appointmentIds)
-      : Promise.resolve({ data: [] as AssignmentJoinRow[] }),
-    appointmentIds.length
-      ? supabase
-          .from("appointment_notes")
-          .select("id, appointment_id, user_id, note, created_at, profiles!user_id(full_name)")
-          .in("appointment_id", appointmentIds)
-          .order("created_at", { ascending: false })
-      : Promise.resolve({ data: [] as NoteJoinRow[] }),
-    // hics_select RLS lets is_admin(auth.uid()) see every HIC, not just
-    // ones they created themselves — no manual filtering needed here.
-    appointmentIds.length
-      ? supabase.from("hics").select("*").in("appointment_id", appointmentIds).order("created_at", { ascending: false })
-      : Promise.resolve({ data: [] as Hic[] }),
-  ]);
-
-  const assignments: AppointmentAssignment[] = ((assignmentRows ?? []) as unknown as AssignmentJoinRow[]).map(
-    (r) => ({
-      id: r.id,
-      appointment_id: r.appointment_id,
-      user_id: r.user_id,
-      role: r.role,
-      full_name: r.profiles?.full_name ?? "Unknown",
-    })
-  );
-
-  const notes: AppointmentNote[] = ((noteRows ?? []) as unknown as NoteJoinRow[]).map((r) => ({
-    id: r.id,
-    appointment_id: r.appointment_id,
-    user_id: r.user_id,
-    note: r.note,
-    created_at: r.created_at,
-    author_name: r.profiles?.full_name ?? "Unknown",
-  }));
-
   return (
     // flex-1 + min-h-0 chain from here down through AppointmentsExplorer
     // into AppointmentsCalendar — same reasoning as the rep Appointments
@@ -151,12 +77,10 @@ export default async function AppointmentsPage() {
         formFields={(formFields ?? []) as AppointmentFormField[]}
         leads={(leads ?? []) as AppointmentLead[]}
         initialAssignments={assignments}
-        initialNotes={notes}
         activeProfiles={(activeProfiles ?? []) as ActiveProfile[]}
         sectionOrder={sectionOrder}
         currentUserId={session.userId}
         hicFinancingTypes={(hicFinancingTypes ?? []) as HicFinancingType[]}
-        initialHics={(hicRows ?? []) as Hic[]}
       />
     </div>
   );

@@ -5,6 +5,7 @@ import { useRouter, useSearchParams } from "next/navigation";
 import { AppointmentDetailPanel } from "./appointment-detail-panel";
 import { AppointmentsCalendar } from "./appointments-calendar";
 import { AppointmentFilterSheet, useAppointmentFilters } from "./appointment-filters";
+import { useAppointmentExtras } from "@/app/appointments/use-appointment-extras";
 import { AddManualAppointmentModal } from "./add-manual-appointment-modal";
 import { cn } from "@/components/ui/cn";
 import { csvRow, downloadCsv } from "@/lib/csv";
@@ -13,11 +14,10 @@ import type {
   Appointment,
   AppointmentAssignment,
   AppointmentLead,
-  AppointmentNote,
   AppointmentStatus,
 } from "./types";
 import type { AppointmentFormField } from "@/app/leads/types";
-import type { Hic, HicFinancingType } from "@/app/appointments/send-hic/types";
+import type { HicFinancingType } from "@/app/appointments/send-hic/types";
 
 // Grouped-by-status list, same idea as iOS's AppointmentsListView (List
 // mode) — one section per status, ordered by each status's own sort_order.
@@ -27,12 +27,10 @@ export function AppointmentsExplorer({
   formFields,
   leads,
   initialAssignments,
-  initialNotes,
   activeProfiles,
   sectionOrder,
   currentUserId,
   hicFinancingTypes,
-  initialHics,
 }: {
   // Unused since the toolbar moved into the calendar; kept for callers.
   title?: string;
@@ -41,24 +39,25 @@ export function AppointmentsExplorer({
   formFields: AppointmentFormField[];
   leads: AppointmentLead[];
   initialAssignments: AppointmentAssignment[];
-  initialNotes: AppointmentNote[];
   activeProfiles: ActiveProfile[];
   sectionOrder: string[];
   currentUserId: string;
   hicFinancingTypes: HicFinancingType[];
-  initialHics: Hic[];
 }) {
   const router = useRouter();
   const searchParams = useSearchParams();
   const [appointments, setAppointments] = useState(initialAppointments);
   const [assignments, setAssignments] = useState(initialAssignments);
-  const [notes, setNotes] = useState(initialNotes);
-  const [hics, setHics] = useState(initialHics);
   const [leadsState, setLeadsState] = useState(leads);
   const [isRefreshing, startRefresh] = useTransition();
   // Supports deep-linking from a notification ("View appointment") via
   // /admin/appointments?appointment=<id> — see notifications-list.tsx.
   const [selectedId, setSelectedId] = useState<string | null>(searchParams.get("appointment"));
+  // Notes and HICs for the open appointment, loaded when it opens. The
+  // admin page has always loaded archived HICs too, so it still does.
+  const { notes, setNotes, hics, setHics, status: extrasStatus, retry: retryExtras } = useAppointmentExtras(selectedId, {
+    includeArchivedHics: true,
+  });
   const [collapsedStatusIds, setCollapsedStatusIds] = useState<Set<string>>(new Set());
   const [showFilters, setShowFilters] = useState(false);
   const [showAddAppointment, setShowAddAppointment] = useState(false);
@@ -81,16 +80,6 @@ export function AppointmentsExplorer({
   if (initialAssignments !== prevInitialAssignments) {
     setPrevInitialAssignments(initialAssignments);
     setAssignments(initialAssignments);
-  }
-  const [prevInitialNotes, setPrevInitialNotes] = useState(initialNotes);
-  if (initialNotes !== prevInitialNotes) {
-    setPrevInitialNotes(initialNotes);
-    setNotes(initialNotes);
-  }
-  const [prevInitialHics, setPrevInitialHics] = useState(initialHics);
-  if (initialHics !== prevInitialHics) {
-    setPrevInitialHics(initialHics);
-    setHics(initialHics);
   }
   const [prevLeads, setPrevLeads] = useState(leads);
   if (leads !== prevLeads) {
@@ -296,6 +285,8 @@ export function AppointmentsExplorer({
           currentUserId={currentUserId}
           hicFinancingTypes={hicFinancingTypes}
           hics={hics.filter((h) => h.appointment_id === selected.id)}
+          extrasStatus={extrasStatus}
+          onRetryExtras={retryExtras}
           onClose={() => setSelectedId(null)}
           onAppointmentUpdated={(updated) => {
             setAppointments((prev) => prev.map((a) => (a.id === updated.id ? updated : a)));

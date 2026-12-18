@@ -11,6 +11,8 @@ import {
 } from "./actions";
 import { SendHicSection } from "./send-hic/send-hic-section";
 import { SiteSurveySection } from "@/app/site-surveys/ui/site-survey-section";
+import { ExtrasPlaceholder } from "./extras-placeholder";
+import type { ExtrasStatus } from "./use-appointment-extras";
 import { Button } from "@/components/ui/button";
 import { Input, Select } from "@/components/ui/input";
 import { Badge } from "@/components/ui/badge";
@@ -60,6 +62,8 @@ export function RepAppointmentDetail({
   notes,
   hicFinancingTypes,
   hics,
+  extrasStatus,
+  onRetryExtras,
   onClose,
   onStatusChanged,
   onScheduledAtChanged,
@@ -76,6 +80,9 @@ export function RepAppointmentDetail({
   notes: AppointmentNote[];
   hicFinancingTypes: HicFinancingType[];
   hics: Hic[];
+  // Notes and HICs load when the panel opens (use-appointment-extras.ts).
+  extrasStatus: ExtrasStatus;
+  onRetryExtras: () => void;
   onClose: () => void;
   onStatusChanged: (appointmentId: string, statusId: string) => void;
   onScheduledAtChanged: (appointmentId: string, scheduledAt: string) => void;
@@ -370,16 +377,26 @@ export function RepAppointmentDetail({
           </div>
         )}
 
-        <SendHicSection
-          appointment={appointment}
-          lead={lead}
-          financingTypes={hicFinancingTypes}
-          existingHics={hics}
-          onHicChanged={onHicChanged}
-          isAdmin={false}
-        />
+        {/* Waits for the HICs so Send HIC can't start a duplicate draft
+            and the survey section checks the right signed HIC. */}
+        {extrasStatus === "ready" ? (
+          <>
+            <SendHicSection
+              appointment={appointment}
+              lead={lead}
+              financingTypes={hicFinancingTypes}
+              existingHics={hics}
+              onHicChanged={onHicChanged}
+              isAdmin={false}
+            />
 
-        <SiteSurveySection appointmentId={appointment.id} hicKey={hics.map((h) => `${h.id}:${h.status}`).join(",")} />
+            <SiteSurveySection appointmentId={appointment.id} hicKey={hics.map((h) => `${h.id}:${h.status}`).join(",")} />
+          </>
+        ) : (
+          <div className="mt-5 border-t border-black/10 pt-4 dark:border-white/10">
+            <ExtrasPlaceholder status={extrasStatus} label="HICs" onRetry={onRetryExtras} />
+          </div>
+        )}
 
         <div className="mt-5 space-y-2 border-t border-black/10 pt-4 dark:border-white/10">
           <p className="text-sm font-medium">Notes</p>
@@ -397,8 +414,11 @@ export function RepAppointmentDetail({
           {noteError && <p className="text-xs text-red-600 dark:text-red-400">{noteError}</p>}
 
           <div className="space-y-2 pt-1">
-            {!submissionNoteText && notes.length === 0 && (
-              <p className="text-sm italic text-black/40 dark:text-white/40">No notes yet.</p>
+            {extrasStatus !== "ready" && notes.length === 0 ? (
+              <ExtrasPlaceholder status={extrasStatus} label="notes" onRetry={onRetryExtras} />
+            ) : (
+              !submissionNoteText &&
+              notes.length === 0 && <p className="text-sm italic text-black/40 dark:text-white/40">No notes yet.</p>
             )}
 
             {/* The note typed into the submission form itself — same card

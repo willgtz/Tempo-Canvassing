@@ -2,6 +2,7 @@
 
 import { useMemo, useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
+import { useAppointmentExtras } from "./use-appointment-extras";
 import { AppointmentsCalendar } from "@/app/admin/appointments/appointments-calendar";
 import { AppointmentFilterSheet, useAppointmentFilters } from "@/app/admin/appointments/appointment-filters";
 import { AppointmentsList } from "./appointments-list";
@@ -12,11 +13,10 @@ import type {
   Appointment,
   AppointmentAssignment,
   AppointmentLead,
-  AppointmentNote,
   AppointmentStatus,
 } from "@/app/admin/appointments/types";
 import type { AppointmentFormField } from "@/app/leads/types";
-import type { Hic, HicFinancingType } from "./send-hic/types";
+import type { HicFinancingType } from "./send-hic/types";
 
 export function AppointmentsClient({
   currentUserId,
@@ -25,9 +25,7 @@ export function AppointmentsClient({
   leads,
   formFields,
   initialAssignments,
-  initialNotes,
   hicFinancingTypes,
-  initialHics,
 }: {
   currentUserId: string;
   appointments: Appointment[];
@@ -35,9 +33,7 @@ export function AppointmentsClient({
   leads: AppointmentLead[];
   formFields: AppointmentFormField[];
   initialAssignments: AppointmentAssignment[];
-  initialNotes: AppointmentNote[];
   hicFinancingTypes: HicFinancingType[];
-  initialHics: Hic[];
 }) {
   const [appointmentsState, setAppointmentsState] = useState(appointments);
   const [leadsState, setLeadsState] = useState(leads);
@@ -45,9 +41,12 @@ export function AppointmentsClient({
   // (that's admin-only, per appointment_assignments_admin_write RLS),
   // so the initial fetch is all it'll ever show.
   const assignments = initialAssignments;
-  const [notes, setNotes] = useState(initialNotes);
-  const [hics, setHics] = useState(initialHics);
   const [selectedId, setSelectedId] = useState<string | null>(null);
+  // Notes and HICs for the open appointment, loaded when it opens.
+  // Archived HICs stay hidden here, as before.
+  const { notes, setNotes, hics, setHics, status: extrasStatus, retry: retryExtras } = useAppointmentExtras(selectedId, {
+    includeArchivedHics: false,
+  });
   const [showAddAppointment, setShowAddAppointment] = useState(false);
   const [showFilters, setShowFilters] = useState(false);
   const router = useRouter();
@@ -122,6 +121,8 @@ export function AppointmentsClient({
           notes={notes.filter((n) => n.appointment_id === selected.id)}
           hicFinancingTypes={hicFinancingTypes}
           hics={hics.filter((h) => h.appointment_id === selected.id)}
+          extrasStatus={extrasStatus}
+          onRetryExtras={retryExtras}
           onClose={() => setSelectedId(null)}
           onStatusChanged={(appointmentId, statusId) => {
             setAppointmentsState((prev) =>

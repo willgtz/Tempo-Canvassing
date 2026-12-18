@@ -1,0 +1,104 @@
+"use client";
+
+import { useEffect, useRef, useState } from "react";
+import { createClient } from "@/lib/supabase/client";
+import type { AppointmentNote } from "@/app/admin/appointments/types";
+import type { Hic } from "./send-hic/types";
+
+export type ExtrasStatus = "loading" | "ready" | "error";
+
+type NoteRow = {
+  id: string;
+  appointment_id: string;
+  user_id: string;
+  note: string;
+  created_at: string;
+  profiles: { full_name: string } | null;
+};
+
+// Notes and HICs for the appointment that's open, loaded when its panel
+// opens instead of every note and HIC for every appointment up front.
+//
+// Fetched with the signed-in user's own browser client, so Supabase RLS
+// decides exactly what comes back: the same appointment_notes_select and
+// hics_select rules the page used before (admins everything; others only
+// notes on appointments they're assigned to and HICs they created or are
+// the sales rep on; the site survey tech nothing). Not a Server Action on
+// purpose: Next runs those one at a time, so they'd queue behind other
+// panel calls.
+//
+// Each appointment loads once per visit to the page; after that, changes
+// come from the panel's own callbacks (setNotes/setHics), as before.
+export function useAppointmentExtras(selectedId: string | null, { includeArchivedHics }: { includeArchivedHics: boolean }) {
+  const [notes, setNotes] = useState<AppointmentNote[]>([]);
+  const [hics, setHics] = useState<Hic[]>([]);
+  const [status, setStatus] = useState<Record<string, ExtrasStatus>>({});
+  const [reloadKey, setReloadKey] = useState(0);
+  const loaded = useRef(new Set<string>());
+
+  useEffect(() => {
+    if (!selectedId || loaded.current.has(selectedId)) return;
+    const id = selectedId;
+    const ac = new AbortController();
+    setStatus((s) => ({ ...s, [id]: "loading" }));
+
+    const supabase = createClient();
+    let hicQuery = supabase.from("hics").select("*").eq("appointment_id", id);
+    if (!includeArchivedHics) hicQuery = hicQuery.is("archived_at", null);
+
+    Promise.all([
+      supabase
+        .from("appointment_notes")
+        .select("id, appointment_id, user_id, note, created_at, profiles!user_id(full_name)")
+        .eq("appointment_id", id)
+        .order("created_at", { ascending: false })
+        .abortSignal(ac.signal),
+      hicQuery.order("created_at", { ascending: false }).abortSignal(ac.signal),
+    ])
+      .then(([n, h]) => {
+        if (ac.signal.aborted) return;
+        if (n.error || h.error) {
+          setStatus((s) => ({ ...s, [id]: "error" }));
+          return;
+        }
+        const fetchedNotes: AppointmentNote[] = ((n.data ?? []) as unknown as NoteRow[]).map((r) => ({
+          id: r.id,
+          appointment_id: r.appointment_id,
+          user_id: r.user_id,
+          note: r.note,
+          created_at: r.created_at,
+          author_name: r.profiles?.full_name ?? "Unknown",
+        }));
+        const fetchedHics = (h.data ?? []) as Hic[];
+        // Keep anything added locally while this was loading (e.g. a note
+        // saved before the list arrived); otherwise the server copy wins.
+        setNotes((prev) => {
+          const ids = new Set(fetchedNotes.map((x) => x.id));
+          const localOnly = prev.filter((x) => x.appointment_id === id && !ids.has(x.id));
+          return [...localOnly, ...fetchedNotes, ...prev.filter((x) => x.appointment_id !== id)];
+        });
+        setHics((prev) => {
+          const ids = new Set(fetchedHics.map((x) => x.id));
+          const localOnly = prev.filter((x) => x.appointment_id === id && !ids.has(x.id));
+          return [...localOnly, ...fetchedHics, ...prev.filter((x) => x.appointment_id !== id)];
+        });
+        loaded.current.add(id);
+        setStatus((s) => ({ ...s, [id]: "ready" }));
+      })
+      .catch(() => {
+        if (!ac.signal.aborted) setStatus((s) => ({ ...s, [id]: "error" }));
+      });
+
+    // Closing or switching panels cancels the request; reopening refetches.
+    return () => ac.abort();
+  }, [selectedId, includeArchivedHics, reloadKey]);
+
+  return {
+    notes,
+    setNotes,
+    hics,
+    setHics,
+    status: selectedId ? (status[selectedId] ?? "loading") : ("ready" as ExtrasStatus),
+    retry: () => setReloadKey((k) => k + 1),
+  };
+}
