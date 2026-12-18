@@ -14,7 +14,10 @@ import { NewSurveySheet } from "./new-survey";
 import { Sheet } from "./sheet";
 import { SurveyDetailSheet } from "./survey-detail";
 
-type View = "day" | "week" | "month";
+type View = "day" | "week" | "month" | "list";
+
+// The list view shows every survey from today through this many days out.
+const LIST_DAYS = 180;
 type Filter = "all" | "unlinked" | "review";
 
 // Like the appointments calendar: the full 24 hours, scrolled inside the
@@ -39,7 +42,8 @@ function shortWeek(start: string): string {
   return `${md(start)} – ${start.slice(0, 7) === end.slice(0, 7) ? Number(end.slice(8)) : md(end)}`;
 }
 
-function rangeFor(view: View, anchor: string): { from: string; to: string } {
+function rangeFor(view: View, anchor: string, today: string): { from: string; to: string } {
+  if (view === "list") return { from: today, to: addDays(today, LIST_DAYS) };
   if (view === "day") return { from: anchor, to: addDays(anchor, 1) };
   if (view === "week") {
     const s = weekStart(anchor);
@@ -72,14 +76,14 @@ export function SurveyCalendar({ viewer, initialSurveyId, today }: { viewer: Sur
 
   const load = useCallback(async () => {
     setLoading(true);
-    const { from, to } = rangeFor(view, anchor);
+    const { from, to } = rangeFor(view, anchor, today);
     const res = await listSurveys({ from: laToUtc(from, "00:00").toISOString(), to: laToUtc(to, "00:00").toISOString(), filter });
     setItems(res.items);
     setBlocks(res.blocks);
     setTechnicianId(res.technicianId);
     setLoadedKey(`${view}|${anchor}|${filter}`);
     setLoading(false);
-  }, [view, anchor, filter]);
+  }, [view, anchor, filter, today]);
 
   useEffect(() => {
     // eslint-disable-next-line react-hooks/set-state-in-effect -- fetch for the visible range
@@ -103,7 +107,7 @@ export function SurveyCalendar({ viewer, initialSurveyId, today }: { viewer: Sur
     const el = scrollRef.current;
     if (!el || loadedKey !== key || scrolledFor.current === key) return;
     scrolledFor.current = key;
-    if (filter !== "all" || view === "month") {
+    if (filter !== "all" || view === "month" || view === "list") {
       el.scrollTop = 0;
       return;
     }
@@ -157,7 +161,9 @@ export function SurveyCalendar({ viewer, initialSurveyId, today }: { viewer: Sur
           moved off today. */}
       <div className="flex items-center gap-1.5 sm:gap-2">
         <div className="flex min-w-0 flex-1 items-center gap-0.5">
-          {filter === "all" ? (
+          {filter === "all" && view === "list" ? (
+            <p className="min-w-0 truncate text-sm font-semibold">Upcoming</p>
+          ) : filter === "all" ? (
             <>
               <button type="button" onClick={() => step(-1)} className={NAV_BTN} aria-label="Previous">
                 ‹
@@ -183,7 +189,7 @@ export function SurveyCalendar({ viewer, initialSurveyId, today }: { viewer: Sur
           {loading && <span className="ml-1 hidden shrink-0 text-[11px] text-black/40 sm:inline dark:text-white/40">Loading…</span>}
         </div>
         <div className="inline-flex shrink-0 rounded-full border border-black/15 p-0.5 dark:border-white/20">
-          {(["day", "week", "month"] as const).map((v) => (
+          {(["day", "week", "month", "list"] as const).map((v) => (
             <button
               key={v}
               type="button"
@@ -192,11 +198,11 @@ export function SurveyCalendar({ viewer, initialSurveyId, today }: { viewer: Sur
                 setFilter("all");
               }}
               className={cn(
-                "h-7 rounded-full px-2 text-xs font-medium sm:px-2.5",
+                "h-7 rounded-full px-1.5 text-xs font-medium sm:px-2.5",
                 view === v && filter === "all" ? "bg-black text-white dark:bg-white dark:text-black" : "text-black/70 dark:text-white/70"
               )}
             >
-              <span className="sm:hidden">{v === "day" ? "Day" : v === "week" ? "Wk" : "Mo"}</span>
+              <span className="sm:hidden">{v === "day" ? "Day" : v === "week" ? "Wk" : v === "month" ? "Mo" : "List"}</span>
               <span className="hidden capitalize sm:inline">{v}</span>
             </button>
           ))}
@@ -278,6 +284,7 @@ export function SurveyCalendar({ viewer, initialSurveyId, today }: { viewer: Sur
                 </div>
               </>
             )}
+            {view === "list" && <UpcomingList items={items} loading={loading} today={today} onOpen={setOpenId} />}
             {view === "month" && (
               <MonthGrid
                 anchor={anchor}
@@ -574,6 +581,53 @@ function SurveyList({
         </li>
       ))}
     </ul>
+  );
+}
+
+// Every upcoming survey (canceled ones left out), grouped by day.
+function UpcomingList({
+  items,
+  loading,
+  today,
+  onOpen,
+}: {
+  items: SurveyListItem[];
+  loading: boolean;
+  today: string;
+  onOpen: (id: string) => void;
+}) {
+  const now = Date.now();
+  const live = items.filter((i) => i.survey.status !== "canceled" && new Date(i.survey.scheduled_end).getTime() >= now);
+  if (loading && live.length === 0) return <p className="py-2 text-sm text-black/50 dark:text-white/50">Loading…</p>;
+  if (live.length === 0) return <p className="py-2 text-sm text-black/40 dark:text-white/40">No upcoming surveys.</p>;
+  const days: [string, SurveyListItem[]][] = [];
+  for (const i of live) {
+    const d = laDate(new Date(i.survey.scheduled_start));
+    const last = days[days.length - 1];
+    if (last && last[0] === d) last[1].push(i);
+    else days.push([d, [i]]);
+  }
+  return (
+    <div className="space-y-3 pb-2">
+      <p className="text-xs text-black/50 dark:text-white/50">
+        {live.length} upcoming survey{live.length === 1 ? "" : "s"} (next {LIST_DAYS} days)
+      </p>
+      {days.map(([d, list]) => (
+        <section key={d}>
+          <p
+            className={cn(
+              "sticky top-0 z-10 bg-white py-1 text-xs font-semibold dark:bg-neutral-950",
+              d === today ? "text-blue-600 dark:text-blue-400" : d === addDays(today, 1) ? "" : "text-black/60 dark:text-white/60"
+            )}
+          >
+            {formatLongDay(laToUtc(d, "12:00"))}
+            {d === today ? " · Today" : d === addDays(today, 1) ? " · Tomorrow" : ""}
+            <span className="ml-1 font-normal text-black/40 dark:text-white/40">({list.length})</span>
+          </p>
+          <SurveyList items={list} loading={false} onOpen={onOpen} empty="" dense />
+        </section>
+      ))}
+    </div>
   );
 }
 
