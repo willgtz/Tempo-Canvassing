@@ -60,7 +60,7 @@ function rangeFor(view: View, anchor: string, today: string, status: SurveyStatu
 // month, color-coded by status.
 export function SurveyCalendar({ viewer, initialSurveyId, today }: { viewer: SurveyViewerKind; initialSurveyId: string | null; today: string }) {
   const router = useRouter();
-  const [view, setView] = useState<View>("day");
+  const [view, setView] = useState<View>("list");
   const [anchor, setAnchor] = useState(today);
   const [filter, setFilter] = useState<Filter>("all");
   const [status, setStatus] = useState<SurveyStatus | null>(null);

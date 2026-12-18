@@ -121,14 +121,14 @@ export function NewSurveySheet({ onClose, onBooked }: { onClose: () => void; onB
           <div className="space-y-2">
             <div className="flex items-baseline justify-between gap-2">
               <p className="text-sm font-semibold">Ready to schedule</p>
-              <p className="text-[11px] text-black/50 dark:text-white/50">Signed HIC, no survey · last 60 days</p>
+              <p className="text-[11px] text-black/50 dark:text-white/50">Signed Dec 18 or later, no survey yet</p>
             </div>
             <div className="max-h-[45dvh] space-y-1.5 overflow-y-auto overscroll-contain rounded-xl border border-black/10 p-1.5 dark:border-white/10">
               {ready === null ? (
                 <p className="p-2 text-sm text-black/50 dark:text-white/50">Loading…</p>
               ) : readyShown.length === 0 ? (
                 <p className="p-2 text-sm text-black/50 dark:text-white/50">
-                  {ready.length === 0 ? "Every recent signed HIC already has a survey." : "None match — tap Find appointment to search all appointments."}
+                  {ready.length === 0 ? "No newly signed deals waiting for a survey." : "None match — tap Find appointment to search all appointments."}
                 </p>
               ) : (
                 readyShown.map((a) => (

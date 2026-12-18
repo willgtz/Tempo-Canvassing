@@ -765,13 +765,18 @@ export type ReadyAppointment = {
   signed_at: string | null;
 };
 
-// Appointments with an HIC signed in the last 60 days and no live survey
-// (one whose survey was canceled counts as ready again). Leaves out
-// appointments set to Cancelled. Tech and admins only.
+// Deals signed before survey scheduling launched were already surveyed, so
+// the ready list only ever shows HICs signed on or after this LA date.
+const READY_SINCE_DATE = "2026-12-18";
+
+// Appointments with an HIC signed since launch and no live survey (one
+// whose survey was canceled counts as ready again). They stay until a
+// survey is booked. Leaves out appointments set to Cancelled. Tech and
+// admins only.
 export async function listReadyAppointments(): Promise<ReadyAppointment[]> {
   const ctx = await context();
   if (!ctx || !canManage(ctx.kind)) return [];
-  const since = new Date(Date.now() - 60 * 86400000).toISOString();
+  const since = laToUtc(READY_SINCE_DATE, "00:00").toISOString();
   const { data: hics } = await ctx.admin
     .from("hics")
     .select("appointment_id, customer_name, customer_email, install_address_line, install_city, install_state, install_zip, completed_at, corrected_into_hic_id")
