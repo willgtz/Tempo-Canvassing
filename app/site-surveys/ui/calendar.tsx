@@ -596,8 +596,8 @@ function UpcomingList({
   today: string;
   onOpen: (id: string) => void;
 }) {
-  const now = Date.now();
-  const live = items.filter((i) => i.survey.status !== "canceled" && new Date(i.survey.scheduled_end).getTime() >= now);
+  // The server already limits this to today onward.
+  const live = items.filter((i) => i.survey.status !== "canceled");
   if (loading && live.length === 0) return <p className="py-2 text-sm text-black/50 dark:text-white/50">Loading…</p>;
   if (live.length === 0) return <p className="py-2 text-sm text-black/40 dark:text-white/40">No upcoming surveys.</p>;
   const days: [string, SurveyListItem[]][] = [];
