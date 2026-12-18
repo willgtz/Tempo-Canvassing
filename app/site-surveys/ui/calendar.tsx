@@ -138,10 +138,11 @@ export function SurveyCalendar({ viewer, initialSurveyId, today }: { viewer: Sur
 
   return (
     <div className="mx-auto flex min-h-0 w-full max-w-6xl flex-1 flex-col gap-1.5 px-2 pb-1 pt-2 sm:px-3 md:gap-2 md:px-6 md:pb-3 md:pt-3">
-      {/* One compact toolbar, left-aligned: view + filter, date, then New
-          Survey on the right. Wraps to two short rows on a phone. */}
-      <div className="flex flex-wrap items-center gap-x-2 gap-y-1.5">
-        <div className="flex items-center gap-1.5">
+      {/* One compact toolbar. Wide screens: view + filter, date, New Survey
+          in one row. Phones (portrait): view + filter with New on the right,
+          then the date navigation on its own full-width row. */}
+      <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
+        <div className="order-1 flex items-center gap-1.5">
           <div className="inline-flex rounded-full border border-black/15 p-0.5 dark:border-white/20">
             {(["day", "week", "month"] as const).map((v) => (
               <button
@@ -162,7 +163,7 @@ export function SurveyCalendar({ viewer, initialSurveyId, today }: { viewer: Sur
           </div>
           <FilterMenu value={filter} onChange={setFilter} />
         </div>
-        <div className="flex min-w-0 items-center gap-0.5">
+        <div className="order-3 flex w-full min-w-0 items-center gap-0.5 sm:order-2 sm:w-auto">
           {filter === "all" ? (
             <>
               <button type="button" onClick={() => step(-1)} className={NAV_BTN} aria-label="Previous">
@@ -184,9 +185,9 @@ export function SurveyCalendar({ viewer, initialSurveyId, today }: { viewer: Sur
         <button
           type="button"
           onClick={() => setCreating(true)}
-          className="ml-auto h-8 shrink-0 rounded-full bg-blue-600 px-3.5 text-xs font-semibold text-white active:bg-blue-700 md:text-sm"
+          className="order-2 ml-auto h-8 shrink-0 rounded-full bg-blue-600 px-3.5 text-xs font-semibold text-white active:bg-blue-700 sm:order-3 md:text-sm"
         >
-          + New Survey
+          + New<span className="hidden sm:inline"> Survey</span>
         </button>
       </div>
 
