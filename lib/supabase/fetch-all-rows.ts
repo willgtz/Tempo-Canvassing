@@ -5,25 +5,47 @@
 // (leads, mainly, once a company's been canvassing a while) needs this
 // instead of a bare query, or totals/lists quietly go wrong with no
 // error anywhere to notice.
-const PAGE_SIZE = 1000;
+const PAGE_SIZE = 1000; // must stay <= the project's PostgREST "max rows"
+const MAX_PAGES = 500; // safety bound against a non-paginable query
+// Pages fetched at the same time. Small on purpose: several callers (the
+// admin dashboard runs 7 at once) share the database's connection pool.
+const CONCURRENCY = 3;
 
+type PageResult<T> = { data: T[] | null; error: { message: string } | null };
+
+// Fetches every page of a query, CONCURRENCY pages at a time instead of
+// one after another, and stitches them back together in page order, so the
+// result is the same array the old one-at-a-time loop produced. As before:
+// it stops at the first short or empty page, and on an error it returns
+// the pages before the failed one plus that error. The caller's query must
+// have a deterministic order (end with a unique column such as id).
 export async function fetchAllRows<T>(
-  buildQuery: (from: number, to: number) => PromiseLike<{ data: T[] | null; error: { message: string } | null }>
+  buildQuery: (from: number, to: number) => PromiseLike<PageResult<T>>
 ): Promise<{ data: T[]; error: { message: string } | null }> {
-  const all: T[] = [];
-  let from = 0;
+  const pages: PageResult<T>[] = [];
+  let next = 0;
+  // First page index known to be past the end (short/empty page or error).
+  let stopAt = MAX_PAGES;
 
-  // Safety bound, not an expected real limit — stops an infinite loop if a
-  // caller's query isn't actually deterministic/paginable for some reason,
-  // rather than hanging the request forever.
-  for (let page = 0; page < 500; page++) {
-    const { data, error } = await buildQuery(from, from + PAGE_SIZE - 1);
-    if (error) return { data: all, error };
-    if (!data || data.length === 0) break;
-    all.push(...data);
-    if (data.length < PAGE_SIZE) break;
-    from += PAGE_SIZE;
+  async function worker() {
+    while (next < stopAt) {
+      const page = next++;
+      const from = page * PAGE_SIZE;
+      const res = await buildQuery(from, from + PAGE_SIZE - 1);
+      pages[page] = res;
+      if (res.error || !res.data || res.data.length < PAGE_SIZE) stopAt = Math.min(stopAt, page + 1);
+    }
   }
+  await Promise.all(Array.from({ length: CONCURRENCY }, worker));
 
+  const all: T[] = [];
+  for (let page = 0; page < pages.length; page++) {
+    const res = pages[page];
+    if (!res) break;
+    if (res.error) return { data: all, error: res.error };
+    if (!res.data || res.data.length === 0) break;
+    all.push(...res.data);
+    if (res.data.length < PAGE_SIZE) break;
+  }
   return { data: all, error: null };
 }
