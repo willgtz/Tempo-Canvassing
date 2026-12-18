@@ -4,6 +4,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/components/ui/cn";
+import { useSwipe } from "@/lib/use-swipe";
 import { blockAppliesOn, type AvailabilityBlock } from "@/lib/site-surveys/availability";
 import { addDays, formatDateOnly, formatLongDay, formatRange, formatTime, laDate, laTime, laToUtc, minutesToTime, timeToMinutes, weekday } from "@/lib/site-surveys/time";
 import { STATUS_COLOR, STATUS_LABEL, SURVEY_STATUSES, type SurveyStatus, type SurveyViewerKind } from "@/lib/site-surveys/types";
@@ -170,6 +171,8 @@ export function SurveyCalendar({ viewer, initialSurveyId, today }: { viewer: Sur
       setAnchor(d.toISOString().slice(0, 10));
     }
   };
+  // Swipe the calendar left/right to go to the next/previous day, week or month.
+  const swipe = useSwipe((d) => step(d), filter === "all" && view !== "list" && !searchOpen);
 
   const title =
     view === "day"
@@ -185,7 +188,7 @@ export function SurveyCalendar({ viewer, initialSurveyId, today }: { viewer: Sur
         ? shortWeek(weekStart(anchor))
         : new Intl.DateTimeFormat("en-US", { month: "short", year: "numeric", timeZone: "UTC" }).format(new Date(`${anchor.slice(0, 7)}-15T12:00:00Z`));
 
-  const NAV_BTN = "flex h-8 w-7 shrink-0 items-center justify-center rounded-full text-lg leading-none hover:bg-black/5 active:bg-black/10 dark:hover:bg-white/10";
+  const NAV_BTN = "flex h-9 w-9 shrink-0 items-center justify-center rounded-full border border-black/10 hover:bg-black/5 active:bg-black/10 dark:border-white/15 dark:hover:bg-white/10";
 
   return (
     <div className="mx-auto flex min-h-0 w-full max-w-6xl flex-1 flex-col gap-1.5 px-2 pb-1 pt-2 sm:px-3 md:gap-2 md:px-6 md:pb-3 md:pt-3">
@@ -222,17 +225,17 @@ export function SurveyCalendar({ viewer, initialSurveyId, today }: { viewer: Sur
           ) : filter === "all" ? (
             <>
               <button type="button" onClick={() => step(-1)} className={NAV_BTN} aria-label="Previous">
-                ‹
+                <ChevronIcon dir="left" />
               </button>
               <button
                 type="button"
                 onClick={() => setAnchor(today)}
-                className={cn("h-7 shrink-0 rounded-full border border-black/15 px-2.5 text-xs font-medium dark:border-white/20", anchor === today && "hidden sm:block")}
+                className={cn("h-9 shrink-0 rounded-full border border-black/15 px-3 text-xs font-medium dark:border-white/20", anchor === today && "hidden sm:block")}
               >
                 Today
               </button>
               <button type="button" onClick={() => step(1)} className={NAV_BTN} aria-label="Next">
-                ›
+                <ChevronIcon dir="right" />
               </button>
               <p className="ml-0.5 min-w-0 truncate text-sm font-semibold">
                 <span className="sm:hidden">{shortTitle}</span>
@@ -359,7 +362,7 @@ export function SurveyCalendar({ viewer, initialSurveyId, today }: { viewer: Sur
         </div>
       ) : (
         <>
-          <div ref={scrollRef} className="min-h-0 flex-1 overflow-y-auto overscroll-contain">
+          <div ref={scrollRef} {...swipe} className="min-h-0 flex-1 overflow-y-auto overscroll-contain">
             {view === "day" && dayMode === "list" && (
               <DayList items={byDate.get(anchor) ?? []} loading={loading} showCanceled={showCanceled} onOpen={setOpenId} />
             )}
@@ -924,5 +927,13 @@ function MonthGrid({
         );
       })}
     </div>
+  );
+}
+
+function ChevronIcon({ dir }: { dir: "left" | "right" }) {
+  return (
+    <svg viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeWidth={2.5} strokeLinecap="round" strokeLinejoin="round" className="h-5 w-5" aria-hidden>
+      <path d={dir === "left" ? "M12.5 4.5 7 10l5.5 5.5" : "M7.5 4.5 13 10l-5.5 5.5"} />
+    </svg>
   );
 }

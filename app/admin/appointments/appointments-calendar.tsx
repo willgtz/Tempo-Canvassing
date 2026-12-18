@@ -2,6 +2,7 @@
 
 import { useEffect, useRef, useState } from "react";
 import { cn } from "@/components/ui/cn";
+import { useSwipe } from "@/lib/use-swipe";
 import type { Appointment, AppointmentAssignment, AppointmentLead, AppointmentStatus } from "./types";
 
 // The Appointments calendar, laid out like the site survey calendar: one
@@ -92,6 +93,8 @@ export function AppointmentsCalendar({
     else if (view === "week") setReferenceDate((d) => addDays(d, direction * 7));
     else setReferenceDate((d) => addMonths(d, direction));
   }
+  // Swipe the calendar left/right to go to the next/previous day, week or month.
+  const swipe = useSwipe((d) => step(d), view !== "list" && !searchOpen);
 
   function jumpToDay(day: Date) {
     setReferenceDate(day);
@@ -155,7 +158,7 @@ export function AppointmentsCalendar({
           }`
         : fmt(referenceDate, { month: "short", year: "numeric" });
 
-  const NAV_BTN = "flex h-8 w-7 shrink-0 items-center justify-center rounded-full text-lg leading-none hover:bg-black/5 active:bg-black/10 dark:hover:bg-white/10";
+  const NAV_BTN = "flex h-9 w-9 shrink-0 items-center justify-center rounded-full border border-black/10 hover:bg-black/5 active:bg-black/10 dark:border-white/15 dark:hover:bg-white/10";
   const ICON_BTN = "relative flex h-8 w-8 shrink-0 items-center justify-center rounded-full border";
 
   return (
@@ -189,17 +192,17 @@ export function AppointmentsCalendar({
             ) : (
               <>
                 <button type="button" onClick={() => step(-1)} className={NAV_BTN} aria-label="Previous">
-                  ‹
+                  <ChevronIcon dir="left" />
                 </button>
                 <button
                   type="button"
                   onClick={() => setReferenceDate(new Date())}
-                  className={cn("h-7 shrink-0 rounded-full border border-black/15 px-2.5 text-xs font-medium dark:border-white/20", isOnToday && "hidden sm:block")}
+                  className={cn("h-9 shrink-0 rounded-full border border-black/15 px-3 text-xs font-medium dark:border-white/20", isOnToday && "hidden sm:block")}
                 >
                   Today
                 </button>
                 <button type="button" onClick={() => step(1)} className={NAV_BTN} aria-label="Next">
-                  ›
+                  <ChevronIcon dir="right" />
                 </button>
                 <p className="ml-0.5 min-w-0 truncate text-sm font-semibold">
                   <span className="sm:hidden">{shortTitle}</span>
@@ -281,7 +284,7 @@ export function AppointmentsCalendar({
         </div>
       )}
 
-      <div ref={scrollRef} className="min-h-0 flex-1 overflow-y-auto overscroll-contain">
+      <div ref={scrollRef} {...swipe} className="min-h-0 flex-1 overflow-y-auto overscroll-contain">
         {searchOpen ? (
           searching ? (
             listContent
@@ -593,6 +596,14 @@ function SearchIcon() {
     <svg viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeWidth={2} className="h-4 w-4" aria-hidden>
       <circle cx="8.5" cy="8.5" r="5.5" />
       <path d="m13 13 4 4" strokeLinecap="round" />
+    </svg>
+  );
+}
+
+function ChevronIcon({ dir }: { dir: "left" | "right" }) {
+  return (
+    <svg viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeWidth={2.5} strokeLinecap="round" strokeLinejoin="round" className="h-5 w-5" aria-hidden>
+      <path d={dir === "left" ? "M12.5 4.5 7 10l5.5 5.5" : "M7.5 4.5 13 10l-5.5 5.5"} />
     </svg>
   );
 }
