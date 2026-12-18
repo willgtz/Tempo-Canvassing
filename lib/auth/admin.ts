@@ -99,7 +99,9 @@ export async function getTeamLeadSession(): Promise<TeamLeadSession | null> {
 export async function requireAdmin(): Promise<AdminSession> {
   const session = await getAdminSession();
   if (!session) {
-    redirect("/login");
+    // "/" sends a signed-in non-admin to their own home (the site survey
+    // tech to Site Surveys), and a signed-out visitor to /login.
+    redirect("/");
   }
   return session;
 }

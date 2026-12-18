@@ -32,6 +32,18 @@ const ICONS = {
       <path strokeLinecap="round" d="M15.5 4.5a3 3 0 0 1 0 6M17.5 20c0-3-1.5-5.2-3.8-5.9" />
     </svg>
   ),
+  surveys: (active: boolean) => (
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={active ? 2.2 : 1.8} className="h-6 w-6">
+      <path d="M4 20.5V10l8-6 8 6v10.5" />
+      <path strokeLinecap="round" d="M9 20.5v-5.5h6v5.5M9.5 10.5h5" />
+    </svg>
+  ),
+  availability: (active: boolean) => (
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={active ? 2.2 : 1.8} className="h-6 w-6">
+      <circle cx="12" cy="12" r="8.5" />
+      <path strokeLinecap="round" d="M12 7.5V12l3 2" />
+    </svg>
+  ),
   hics: (active: boolean) => (
     <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={active ? 2.2 : 1.8} className="h-6 w-6">
       <path d="M7 3.5h7.5L18.5 7.5V20.5H7Z" />
@@ -51,12 +63,18 @@ const ICONS = {
 // without this, an admin landing on /admin/dashboard (which has its own
 // separate layout) saw no mobile treatment at all, since this component
 // previously only ever pointed at the rep-facing routes.
-export function MobileTabBar({ isAdmin = false }: { isAdmin?: boolean }) {
+export function MobileTabBar({ isAdmin = false, isSiteSurveyTech = false }: { isAdmin?: boolean; isSiteSurveyTech?: boolean }) {
   const pathname = usePathname();
-  const TABS = [
+  // The site survey tech only ever sees the site survey part of the app.
+  const TECH_TABS = [
+    { href: "/site-surveys", label: "Calendar", icon: ICONS.appointments, exact: true },
+    { href: "/site-surveys/availability", label: "Availability", icon: ICONS.availability },
+  ];
+  const TABS: { href: string; label: string; icon: (active: boolean) => React.ReactNode; exact?: boolean }[] = isSiteSurveyTech ? TECH_TABS : [
     { href: isAdmin ? "/admin/dashboard" : "/dashboard", label: "Dashboard", icon: ICONS.dashboard },
     { href: "/leads", label: "Leads", icon: ICONS.leads },
     { href: isAdmin ? "/admin/appointments" : "/appointments", label: "Appointments", icon: ICONS.appointments },
+    { href: "/site-surveys", label: "Surveys", icon: ICONS.surveys },
     // Admin-only fourth tab — Reps management previously had no mobile
     // entry point at all (the desktop nav's Reps link is hidden below
     // md, and the mobile header strip only had notifications/sign-out).
@@ -74,7 +92,7 @@ export function MobileTabBar({ isAdmin = false }: { isAdmin?: boolean }) {
       style={{ paddingBottom: "env(safe-area-inset-bottom)" }}
     >
       {TABS.map((tab) => {
-        const active = pathname === tab.href || pathname.startsWith(`${tab.href}/`);
+        const active = pathname === tab.href || (!tab.exact && pathname.startsWith(`${tab.href}/`));
         return (
           <Link
             key={tab.href}

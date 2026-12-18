@@ -9,6 +9,7 @@ const NAV_LINKS = [
   { href: "/admin/leads/upload", label: "Manage Leads" },
   { href: "/admin/appointments", label: "Appointments" },
   { href: "/admin/hics", label: "HICs" },
+  { href: "/site-surveys", label: "Site Surveys" },
   { href: "/admin/reps/manage", label: "Reps" },
   { href: "/leads", label: "Leads Map" },
 ];

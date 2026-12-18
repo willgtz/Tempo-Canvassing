@@ -10,6 +10,7 @@ import {
   markMyDealSubmitted,
 } from "./actions";
 import { SendHicSection } from "./send-hic/send-hic-section";
+import { SiteSurveySection } from "@/app/site-surveys/ui/site-survey-section";
 import { Button } from "@/components/ui/button";
 import { Input, Select } from "@/components/ui/input";
 import { Badge } from "@/components/ui/badge";
@@ -377,6 +378,8 @@ export function RepAppointmentDetail({
           onHicChanged={onHicChanged}
           isAdmin={false}
         />
+
+        <SiteSurveySection appointmentId={appointment.id} hicKey={hics.map((h) => `${h.id}:${h.status}`).join(",")} />
 
         <div className="mt-5 space-y-2 border-t border-black/10 pt-4 dark:border-white/10">
           <p className="text-sm font-medium">Notes</p>

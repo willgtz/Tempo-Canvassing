@@ -30,6 +30,7 @@ import type {
 import type { AppointmentFormField } from "@/app/leads/types";
 import { StatusSelect } from "./status-select";
 import { SendHicSection } from "@/app/appointments/send-hic/send-hic-section";
+import { SiteSurveySection } from "@/app/site-surveys/ui/site-survey-section";
 import type { Hic, HicFinancingType } from "@/app/appointments/send-hic/types";
 import { LinkifiedText } from "@/components/linkified-text";
 
@@ -720,6 +721,8 @@ export function AppointmentDetailPanel({
           onHicChanged={onHicChanged}
           isAdmin={true}
         />
+
+        <SiteSurveySection appointmentId={appointment.id} hicKey={hics.map((h) => `${h.id}:${h.status}`).join(",")} />
 
         <div className="mt-6 border-t border-black/10 pt-4 dark:border-white/10">
           <button

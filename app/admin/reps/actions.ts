@@ -17,7 +17,7 @@ export type AddRepInput = {
 
 export type AddRepResult = { ok: true } | { ok: false; error: string };
 
-export type UserRole = "rep" | "team_lead" | "admin" | "super_admin";
+export type UserRole = "rep" | "team_lead" | "admin" | "super_admin" | "site_survey_tech";
 const ADMIN_ROLES: UserRole[] = ["admin", "super_admin"];
 
 export type UpdateUserInput = {
@@ -260,6 +260,21 @@ export async function updateUser(
 
   if (error) {
     return { ok: false, error: error.message };
+  }
+
+  // A new site survey tech starts with sample hours (Mon–Fri 8–4) so reps
+  // can book right away; the tech adjusts them under My Availability.
+  if (input.role === "site_survey_tech" && current.role !== "site_survey_tech") {
+    const adminClient = createAdminClient();
+    const { count } = await adminClient
+      .from("technician_availability_rules")
+      .select("id", { count: "exact", head: true })
+      .eq("technician_id", userId);
+    if (!count) {
+      await adminClient.from("technician_availability_rules").insert(
+        [1, 2, 3, 4, 5].map((weekday) => ({ technician_id: userId, weekday, start_time: "08:00", end_time: "16:00" }))
+      );
+    }
   }
 
   revalidatePath("/admin/reps/manage");

@@ -47,6 +47,9 @@ export async function login(
   if (profile.role === "admin" || profile.role === "super_admin") {
     redirect("/admin/dashboard");
   }
+  if (profile.role === "site_survey_tech") {
+    redirect("/site-surveys");
+  }
   redirect("/dashboard");
 }
 

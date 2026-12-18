@@ -5,7 +5,14 @@ import { NextResponse, type NextRequest } from "next/server";
 // Components always see a valid (non-expired) session. Runs in `proxy.ts`
 // (Next.js 16 renamed `middleware.ts` -> `proxy.ts`).
 export async function updateSession(request: NextRequest) {
-  let response = NextResponse.next({ request });
+  // The path, for server code that needs it (the site survey tech's
+  // lockdown in lib/auth/session.ts).
+  const forward = () => {
+    const headers = new Headers(request.headers);
+    headers.set("x-pathname", request.nextUrl.pathname);
+    return NextResponse.next({ request: { headers } });
+  };
+  let response = forward();
 
   const supabase = createServerClient(
     process.env.NEXT_PUBLIC_SUPABASE_URL!,
@@ -19,7 +26,7 @@ export async function updateSession(request: NextRequest) {
           cookiesToSet.forEach(({ name, value }) =>
             request.cookies.set(name, value)
           );
-          response = NextResponse.next({ request });
+          response = forward();
           cookiesToSet.forEach(({ name, value, options }) =>
             response.cookies.set(name, value, options)
           );

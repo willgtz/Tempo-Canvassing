@@ -48,7 +48,8 @@ type ZipHistoryEntry = {
   unassignedByName: string | null;
 };
 
-const ROLE_OPTIONS: UserRole[] = ["rep", "team_lead", "admin", "super_admin"];
+const ROLE_OPTIONS: UserRole[] = ["rep", "team_lead", "admin", "super_admin", "site_survey_tech"];
+const ROLE_LABEL: Partial<Record<UserRole, string>> = { site_survey_tech: "site survey tech (only sees Site Surveys)" };
 
 export function RepCard({
   user,
@@ -286,7 +287,7 @@ export function RepCard({
               >
                 {ROLE_OPTIONS.map((r) => (
                   <option key={r} value={r}>
-                    {r}
+                    {ROLE_LABEL[r] ?? r}
                   </option>
                 ))}
               </select>
