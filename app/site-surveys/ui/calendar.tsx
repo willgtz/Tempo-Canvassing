@@ -1,11 +1,11 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/components/ui/cn";
 import { blockAppliesOn, type AvailabilityBlock } from "@/lib/site-surveys/availability";
-import { addDays, formatDateOnly, formatLongDay, formatRange, formatTime, laDate, laToUtc, minutesToTime, timeToMinutes, weekday } from "@/lib/site-surveys/time";
+import { addDays, formatDateOnly, formatLongDay, formatRange, formatTime, laDate, laTime, laToUtc, minutesToTime, timeToMinutes, weekday } from "@/lib/site-surveys/time";
 import { STATUS_COLOR, type SurveyViewerKind } from "@/lib/site-surveys/types";
 import { listSurveys, type SurveyListItem } from "../actions";
 import { BlockSheet } from "./availability-client";
@@ -17,9 +17,12 @@ import { SurveyDetailSheet } from "./survey-detail";
 type View = "day" | "week" | "month";
 type Filter = "all" | "unlinked" | "review";
 
-const DAY_START = 6; // 6 AM
-const DAY_END = 21; // 9 PM
+// Like the appointments calendar: the full 24 hours, scrolled inside the
+// calendar, opening at the earliest survey (7 AM on an empty day).
+const DAY_START = 0;
+const DAY_END = 24;
 const HOUR_PX = 60;
+const DEFAULT_SCROLL_HOUR = 7;
 
 function weekStart(date: string): string {
   return addDays(date, -weekday(date));
@@ -54,6 +57,11 @@ export function SurveyCalendar({ viewer, initialSurveyId, today }: { viewer: Sur
   const [creating, setCreating] = useState(false);
   const [slotMenu, setSlotMenu] = useState<{ date: string; time: string } | null>(null);
   const [blocking, setBlocking] = useState<{ date: string; time?: string } | null>(null);
+  // Which range the loaded items belong to, so the auto-scroll never uses
+  // the previous day's surveys.
+  const [loadedKey, setLoadedKey] = useState<string | null>(null);
+  const scrollRef = useRef<HTMLDivElement>(null);
+  const scrolledFor = useRef<string | null>(null);
 
   useEffect(() => {
     // Week view by default on wider screens.
@@ -68,6 +76,7 @@ export function SurveyCalendar({ viewer, initialSurveyId, today }: { viewer: Sur
     setItems(res.items);
     setBlocks(res.blocks);
     setTechnicianId(res.technicianId);
+    setLoadedKey(`${view}|${anchor}|${filter}`);
     setLoading(false);
   }, [view, anchor, filter]);
 
@@ -85,6 +94,29 @@ export function SurveyCalendar({ viewer, initialSurveyId, today }: { viewer: Sur
     }
     return map;
   }, [items]);
+
+  // Scroll to the earliest survey once per day/week shown (not on every
+  // live refresh, so it doesn't jump while someone is looking).
+  useEffect(() => {
+    const key = `${view}|${anchor}|${filter}`;
+    const el = scrollRef.current;
+    if (!el || loadedKey !== key || scrolledFor.current === key) return;
+    scrolledFor.current = key;
+    if (filter !== "all" || view === "month") {
+      el.scrollTop = 0;
+      return;
+    }
+    const live = items.filter((i) => i.survey.status !== "canceled");
+    if (view === "week" && !window.matchMedia("(min-width: 768px)").matches) {
+      const first = el.querySelector<HTMLElement>('[data-has-surveys="true"]');
+      el.scrollTop = first ? first.offsetTop - el.offsetTop : 0;
+      return;
+    }
+    const relevant = view === "day" ? live.filter((i) => laDate(new Date(i.survey.scheduled_start)) === anchor) : live;
+    const minutes = relevant.map((i) => timeToMinutes(laTime(new Date(i.survey.scheduled_start))));
+    const hour = minutes.length ? Math.floor(Math.min(...minutes) / 60) : DEFAULT_SCROLL_HOUR;
+    el.scrollTop = Math.max(0, hour * HOUR_PX - (view === "day" ? 8 : 0));
+  }, [loadedKey, items, view, anchor, filter]);
 
   const step = (dir: -1 | 1) => {
     if (view === "day") setAnchor(addDays(anchor, dir));
@@ -104,7 +136,7 @@ export function SurveyCalendar({ viewer, initialSurveyId, today }: { viewer: Sur
         : new Intl.DateTimeFormat("en-US", { month: "long", year: "numeric", timeZone: "UTC" }).format(new Date(`${anchor.slice(0, 7)}-15T12:00:00Z`));
 
   return (
-    <div className="mx-auto flex w-full max-w-6xl flex-1 flex-col gap-3 p-3 md:p-6">
+    <div className="mx-auto flex min-h-0 w-full max-w-6xl flex-1 flex-col gap-3 p-3 md:p-6">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <h1 className="text-xl font-semibold">{viewer === "tech" ? "My Survey Calendar" : "Site Surveys"}</h1>
         <Button type="button" size="md" onClick={() => setCreating(true)}>
@@ -129,7 +161,9 @@ export function SurveyCalendar({ viewer, initialSurveyId, today }: { viewer: Sur
       </div>
 
       {filter !== "all" ? (
-        <SurveyList items={items} loading={loading} onOpen={setOpenId} empty={filter === "unlinked" ? "No unlinked surveys." : "Nothing needs review."} />
+        <div ref={scrollRef} className="min-h-0 flex-1 overflow-y-auto">
+          <SurveyList items={items} loading={loading} onOpen={setOpenId} empty={filter === "unlinked" ? "No unlinked surveys." : "Nothing needs review."} />
+        </div>
       ) : (
         <>
           <div className="flex items-center justify-between gap-2">
@@ -165,58 +199,78 @@ export function SurveyCalendar({ viewer, initialSurveyId, today }: { viewer: Sur
             {loading && <span className="ml-2 text-xs font-normal text-black/40 dark:text-white/40">Loading…</span>}
           </p>
 
-          {view === "day" && (
-            <DayColumn
-              date={anchor}
-              items={byDate.get(anchor) ?? []}
-              blocks={blocks}
-              onOpen={setOpenId}
-              onEmptyTap={(time) => setSlotMenu({ date: anchor, time })}
-            />
-          )}
-          {view === "week" && (
-            <>
-              <div className="hidden grid-cols-7 gap-1 md:grid">
-                {Array.from({ length: 7 }, (_, i) => addDays(weekStart(anchor), i)).map((d) => (
-                  <div key={d} className="min-w-0">
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setAnchor(d);
-                        setView("day");
-                      }}
-                      className={cn("mb-1 w-full rounded py-1 text-center text-xs font-medium", d === today && "bg-blue-600 text-white")}
-                    >
-                      {formatDateOnly(d)}
-                    </button>
-                    <DayColumn date={d} items={byDate.get(d) ?? []} blocks={blocks} onOpen={setOpenId} onEmptyTap={(time) => setSlotMenu({ date: d, time })} compact />
+          <div ref={scrollRef} className="min-h-0 flex-1 overflow-y-auto overscroll-contain">
+            {view === "day" && (
+              <DayColumn
+                date={anchor}
+                items={byDate.get(anchor) ?? []}
+                blocks={blocks}
+                onOpen={setOpenId}
+                onEmptyTap={(time) => setSlotMenu({ date: anchor, time })}
+              />
+            )}
+            {view === "week" && (
+              <>
+                <div className="hidden md:block">
+                  <div className="sticky top-0 z-10 grid grid-cols-[3rem_repeat(7,minmax(0,1fr))] gap-1 bg-white pb-1 dark:bg-neutral-950">
+                    <div />
+                    {Array.from({ length: 7 }, (_, i) => addDays(weekStart(anchor), i)).map((d) => (
+                      <button
+                        key={d}
+                        type="button"
+                        onClick={() => {
+                          setAnchor(d);
+                          setView("day");
+                        }}
+                        className={cn("w-full rounded py-1 text-center text-xs font-medium", d === today && "bg-blue-600 text-white")}
+                      >
+                        {formatDateOnly(d)}
+                      </button>
+                    ))}
                   </div>
-                ))}
-              </div>
-              <div className="space-y-3 md:hidden">
-                {Array.from({ length: 7 }, (_, i) => addDays(weekStart(anchor), i)).map((d) => (
-                  <div key={d}>
-                    <p className={cn("mb-1 text-xs font-semibold", d === today ? "text-blue-600 dark:text-blue-400" : "text-black/60 dark:text-white/60")}>
-                      {formatDateOnly(d)}
-                      {d === today ? " · Today" : ""}
-                    </p>
-                    <SurveyList items={byDate.get(d) ?? []} loading={false} onOpen={setOpenId} empty="—" dense />
+                  <div className="grid grid-cols-[3rem_repeat(7,minmax(0,1fr))] gap-1">
+                    <HourGutter date={weekStart(anchor)} />
+                    {Array.from({ length: 7 }, (_, i) => addDays(weekStart(anchor), i)).map((d) => (
+                      <DayColumn
+                        key={d}
+                        date={d}
+                        items={byDate.get(d) ?? []}
+                        blocks={blocks}
+                        onOpen={setOpenId}
+                        onEmptyTap={(time) => setSlotMenu({ date: d, time })}
+                        compact
+                      />
+                    ))}
                   </div>
-                ))}
-              </div>
-            </>
-          )}
-          {view === "month" && (
-            <MonthGrid
-              anchor={anchor}
-              today={today}
-              byDate={byDate}
-              onPick={(d) => {
-                setAnchor(d);
-                setView("day");
-              }}
-            />
-          )}
+                </div>
+                <div className="space-y-3 md:hidden">
+                  {Array.from({ length: 7 }, (_, i) => addDays(weekStart(anchor), i)).map((d) => {
+                    const dayItems = byDate.get(d) ?? [];
+                    return (
+                      <div key={d} data-has-surveys={dayItems.some((x) => x.survey.status !== "canceled") ? "true" : "false"}>
+                        <p className={cn("mb-1 text-xs font-semibold", d === today ? "text-blue-600 dark:text-blue-400" : "text-black/60 dark:text-white/60")}>
+                          {formatDateOnly(d)}
+                          {d === today ? " · Today" : ""}
+                        </p>
+                        <SurveyList items={dayItems} loading={false} onOpen={setOpenId} empty="—" dense />
+                      </div>
+                    );
+                  })}
+                </div>
+              </>
+            )}
+            {view === "month" && (
+              <MonthGrid
+                anchor={anchor}
+                today={today}
+                byDate={byDate}
+                onPick={(d) => {
+                  setAnchor(d);
+                  setView("day");
+                }}
+              />
+            )}
+          </div>
           <Legend />
         </>
       )}
@@ -302,6 +356,18 @@ function Legend() {
         <span className="h-2.5 w-2.5 rounded-sm bg-[repeating-linear-gradient(45deg,#9ca3af55,#9ca3af55_3px,transparent_3px,transparent_6px)]" />
         Blocked
       </span>
+    </div>
+  );
+}
+
+function HourGutter({ date }: { date: string }) {
+  return (
+    <div className="relative" style={{ height: (DAY_END - DAY_START) * HOUR_PX }}>
+      {Array.from({ length: DAY_END - DAY_START }, (_, i) => (
+        <span key={i} className="absolute right-1 text-[10px] text-black/40 dark:text-white/40" style={{ top: i * HOUR_PX + 2 }}>
+          {formatTime(laToUtc(date, minutesToTime((DAY_START + i) * 60))).replace(":00", "")}
+        </span>
+      ))}
     </div>
   );
 }

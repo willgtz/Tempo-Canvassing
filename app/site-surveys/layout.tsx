@@ -34,7 +34,9 @@ export default async function SiteSurveysLayout({ children }: { children: React.
         ];
 
   return (
-    <div className="flex min-h-dvh flex-col">
+    // Locked to the screen like the appointments page, so the calendar
+    // scrolls inside itself; other survey pages scroll in the inner div.
+    <div className="flex h-dvh flex-col overflow-hidden">
       <nav className="hidden flex-wrap items-center justify-between gap-3 border-b border-black/10 px-6 py-3 md:flex dark:border-white/10">
         <span className="text-sm font-medium">{session.fullName}</span>
         <div className="flex flex-wrap items-center gap-2">
@@ -64,7 +66,7 @@ export default async function SiteSurveysLayout({ children }: { children: React.
           <SignOutButton />
         </div>
       </div>
-      <div className="flex flex-1 flex-col">{children}</div>
+      <div className="flex min-h-0 flex-1 flex-col overflow-y-auto">{children}</div>
       <MobileTabBarSpacer />
       <MobileTabBar isAdmin={isAdmin} isSiteSurveyTech={isTech} />
     </div>
