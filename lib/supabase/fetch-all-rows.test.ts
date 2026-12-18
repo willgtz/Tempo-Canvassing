@@ -57,4 +57,11 @@ describe("fetchAllRows", () => {
     expect(new Set(t.calls).size).toBe(t.calls.length);
     expect(t.calls.length).toBeLessThanOrEqual(11 + 2);
   });
+
+  it("makes a single request when everything fits in one page", async () => {
+    const t = table(250);
+    const { data } = await fetchAllRows(t.build);
+    expect(data).toEqual(range(250));
+    expect(t.calls).toEqual([0]);
+  });
 });

@@ -57,6 +57,8 @@ export function AppointmentsExplorer({
   // admin page has always loaded archived HICs too, so it still does.
   const { notes, setNotes, hics, setHics, status: extrasStatus, retry: retryExtras } = useAppointmentExtras(selectedId, {
     includeArchivedHics: true,
+    // New server data (Refresh / revalidatePath) re-fetches notes and HICs.
+    refreshToken: initialAppointments,
   });
   const [collapsedStatusIds, setCollapsedStatusIds] = useState<Set<string>>(new Set());
   const [showFilters, setShowFilters] = useState(false);

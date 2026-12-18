@@ -36,6 +36,12 @@ export async function fetchAllRows<T>(
       if (res.error || !res.data || res.data.length < PAGE_SIZE) stopAt = Math.min(stopAt, page + 1);
     }
   }
+  // The first page alone: most queries fit in one page, and then there's
+  // nothing to fan out. Only a full first page starts the parallel workers.
+  const first = await buildQuery(0, PAGE_SIZE - 1);
+  pages[0] = first;
+  next = 1;
+  if (first.error || !first.data || first.data.length < PAGE_SIZE) stopAt = 1;
   await Promise.all(Array.from({ length: CONCURRENCY }, worker));
 
   const all: T[] = [];

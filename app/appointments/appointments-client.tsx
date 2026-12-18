@@ -46,6 +46,8 @@ export function AppointmentsClient({
   // Archived HICs stay hidden here, as before.
   const { notes, setNotes, hics, setHics, status: extrasStatus, retry: retryExtras } = useAppointmentExtras(selectedId, {
     includeArchivedHics: false,
+    // New server data (Refresh / revalidatePath) re-fetches notes and HICs.
+    refreshToken: appointments,
   });
   const [showAddAppointment, setShowAddAppointment] = useState(false);
   const [showFilters, setShowFilters] = useState(false);

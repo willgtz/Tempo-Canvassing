@@ -27,20 +27,39 @@ type NoteRow = {
 // purpose: Next runs those one at a time, so they'd queue behind other
 // panel calls.
 //
-// Each appointment loads once per visit to the page; after that, changes
-// come from the panel's own callbacks (setNotes/setHics), as before.
-export function useAppointmentExtras(selectedId: string | null, { includeArchivedHics }: { includeArchivedHics: boolean }) {
+// Each appointment loads once; after that, changes come from the panel's
+// own callbacks (setNotes/setHics). When the page's server data refreshes
+// (Refresh, or an action's revalidatePath), pass the new data as
+// refreshToken: everything loaded so far is re-fetched quietly in the
+// background (the panel keeps showing what it has, nothing unmounts).
+export function useAppointmentExtras(
+  selectedId: string | null,
+  { includeArchivedHics, refreshToken }: { includeArchivedHics: boolean; refreshToken?: unknown }
+) {
   const [notes, setNotes] = useState<AppointmentNote[]>([]);
   const [hics, setHics] = useState<Hic[]>([]);
   const [status, setStatus] = useState<Record<string, ExtrasStatus>>({});
   const [reloadKey, setReloadKey] = useState(0);
   const loaded = useRef(new Set<string>());
+  // Loaded before a refresh: re-fetch without showing a loading state.
+  const stale = useRef(new Set<string>());
+  const lastToken = useRef(refreshToken);
+
+  useEffect(() => {
+    if (lastToken.current === refreshToken) return;
+    lastToken.current = refreshToken;
+    if (loaded.current.size === 0) return;
+    for (const id of loaded.current) stale.current.add(id);
+    loaded.current.clear();
+    setReloadKey((k) => k + 1);
+  }, [refreshToken]);
 
   useEffect(() => {
     if (!selectedId || loaded.current.has(selectedId)) return;
     const id = selectedId;
     const ac = new AbortController();
-    setStatus((s) => ({ ...s, [id]: "loading" }));
+    const background = stale.current.has(id);
+    if (!background) setStatus((s) => ({ ...s, [id]: "loading" }));
 
     const supabase = createClient();
     let hicQuery = supabase.from("hics").select("*").eq("appointment_id", id);
@@ -58,7 +77,8 @@ export function useAppointmentExtras(selectedId: string | null, { includeArchive
       .then(([n, h]) => {
         if (ac.signal.aborted) return;
         if (n.error || h.error) {
-          setStatus((s) => ({ ...s, [id]: "error" }));
+          // A failed background refresh keeps what's already shown.
+          if (!background) setStatus((s) => ({ ...s, [id]: "error" }));
           return;
         }
         const fetchedNotes: AppointmentNote[] = ((n.data ?? []) as unknown as NoteRow[]).map((r) => ({
@@ -83,10 +103,11 @@ export function useAppointmentExtras(selectedId: string | null, { includeArchive
           return [...localOnly, ...fetchedHics, ...prev.filter((x) => x.appointment_id !== id)];
         });
         loaded.current.add(id);
+        stale.current.delete(id);
         setStatus((s) => ({ ...s, [id]: "ready" }));
       })
       .catch(() => {
-        if (!ac.signal.aborted) setStatus((s) => ({ ...s, [id]: "error" }));
+        if (!ac.signal.aborted && !background) setStatus((s) => ({ ...s, [id]: "error" }));
       });
 
     // Closing or switching panels cancels the request; reopening refetches.
