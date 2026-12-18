@@ -7,12 +7,20 @@ import { NextResponse, type NextRequest } from "next/server";
 export async function updateSession(request: NextRequest) {
   // The path, for server code that needs it (the site survey tech's
   // lockdown in lib/auth/session.ts).
+  // x-auth-verified: "1" only when the Auth server confirmed the session
+  // just now. lib/auth/core.ts then trusts a locally verified token;
+  // otherwise (Auth unreachable, no session) it asks the Auth server again.
+  // Both headers are always overwritten, so a client can't supply them.
+  let verified = "0";
+  let cookiesSet: { name: string; value: string; options: Parameters<NextResponse["cookies"]["set"]>[2] }[] = [];
   const forward = () => {
     const headers = new Headers(request.headers);
     headers.set("x-pathname", request.nextUrl.pathname);
-    return NextResponse.next({ request: { headers } });
+    headers.set("x-auth-verified", verified);
+    const res = NextResponse.next({ request: { headers } });
+    cookiesSet.forEach(({ name, value, options }) => res.cookies.set(name, value, options));
+    return res;
   };
-  let response = forward();
 
   const supabase = createServerClient(
     process.env.NEXT_PUBLIC_SUPABASE_URL!,
@@ -26,18 +34,17 @@ export async function updateSession(request: NextRequest) {
           cookiesToSet.forEach(({ name, value }) =>
             request.cookies.set(name, value)
           );
-          response = forward();
-          cookiesToSet.forEach(({ name, value, options }) =>
-            response.cookies.set(name, value, options)
-          );
+          cookiesSet = cookiesToSet;
         },
       },
     }
   );
 
-  // Revalidates the token with the Supabase Auth server (not just reading
-  // the local cookie) so an expired/revoked session is caught here.
-  await supabase.auth.getUser();
+  // Asks the Supabase Auth server about the session (not just the local
+  // cookie): refreshes an expiring token, and clears the cookies of a
+  // signed-out/revoked session so it never reaches the app.
+  const { data, error } = await supabase.auth.getUser();
+  verified = !error && data.user ? "1" : "0";
 
-  return response;
+  return forward();
 }

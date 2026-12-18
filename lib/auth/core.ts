@@ -1,5 +1,6 @@
 import "server-only";
 import { cache } from "react";
+import { headers } from "next/headers";
 import { createClient } from "@/lib/supabase/server";
 import type { UserRole } from "./session";
 
@@ -31,9 +32,15 @@ export const getAuthContext = cache(async (): Promise<AuthContext | null> => {
   // so a signed-out or revoked session has its cookies cleared before it
   // reaches here. If local verification isn't possible or fails for any
   // reason, fall back to getUser() exactly as before.
+  // Only when the proxy just confirmed the session with the Auth server
+  // (x-auth-verified); if that check couldn't happen (e.g. Auth was
+  // unreachable), ask the Auth server here instead, as before.
   let userId: string | null = null;
   let email = "";
-  const { data: claimsData, error: claimsError } = await supabase.auth.getClaims();
+  const proxyVerified = (await headers()).get("x-auth-verified") === "1";
+  const { data: claimsData, error: claimsError } = proxyVerified
+    ? await supabase.auth.getClaims()
+    : { data: null, error: true };
   const sub = claimsData?.claims?.sub;
   if (!claimsError && typeof sub === "string" && sub) {
     userId = sub;
