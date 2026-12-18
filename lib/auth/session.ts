@@ -1,7 +1,7 @@
 import "server-only";
 import { redirect } from "next/navigation";
 import { headers } from "next/headers";
-import { createClient } from "@/lib/supabase/server";
+import { getAuthContext } from "./core";
 
 export type UserRole = "rep" | "team_lead" | "admin" | "super_admin" | "site_survey_tech";
 
@@ -25,23 +25,13 @@ export type UserSession = {
 // Like getAdminSession/requireAdmin in lib/auth/admin.ts, but for any
 // authenticated + active user regardless of role — used by rep-facing
 // screens (e.g. app/leads) that admins should also be able to reach.
+// The lookup itself is shared per request (lib/auth/core.ts); the tech
+// lockdown below stays outside that cache and runs on every call.
 export async function getSession(): Promise<UserSession | null> {
-  const supabase = await createClient();
-  const {
-    data: { user },
-  } = await supabase.auth.getUser();
+  const ctx = await getAuthContext();
+  if (!ctx) return null;
 
-  if (!user) return null;
-
-  const { data: profile } = await supabase
-    .from("profiles")
-    .select("full_name, role, active")
-    .eq("id", user.id)
-    .single();
-
-  if (!profile || !profile.active) return null;
-
-  if (profile.role === "site_survey_tech") {
+  if (ctx.role === "site_survey_tech") {
     const path = (await headers()).get("x-pathname") ?? "";
     if (path && !isTechAllowedPath(path)) {
       if (path.startsWith("/api/")) return null;
@@ -49,12 +39,7 @@ export async function getSession(): Promise<UserSession | null> {
     }
   }
 
-  return {
-    userId: user.id,
-    email: user.email ?? "",
-    fullName: profile.full_name,
-    role: profile.role as UserRole,
-  };
+  return { userId: ctx.userId, email: ctx.email, fullName: ctx.fullName, role: ctx.role };
 }
 
 export async function requireSession(): Promise<UserSession> {

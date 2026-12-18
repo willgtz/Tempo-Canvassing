@@ -1,6 +1,6 @@
 import "server-only";
 import { redirect } from "next/navigation";
-import { createClient } from "@/lib/supabase/server";
+import { getAuthContext } from "./core";
 
 export type AdminRole = "admin" | "super_admin";
 
@@ -15,35 +15,13 @@ const ADMIN_ROLES: AdminRole[] = ["admin", "super_admin"];
 // Returns the current user's admin session, or null if unauthenticated /
 // not an active admin. Never redirects — safe to call from Route Handlers,
 // which should respond with 401/403 JSON rather than a redirect.
+// Shares the per-request lookup in lib/auth/core.ts with getSession.
 export async function getAdminSession(): Promise<AdminSession | null> {
-  const supabase = await createClient();
-  const {
-    data: { user },
-  } = await supabase.auth.getUser();
-
-  if (!user) {
+  const ctx = await getAuthContext();
+  if (!ctx || !ADMIN_ROLES.includes(ctx.role as AdminRole)) {
     return null;
   }
-
-  const { data: profile } = await supabase
-    .from("profiles")
-    .select("role, active")
-    .eq("id", user.id)
-    .single();
-
-  if (
-    !profile ||
-    !profile.active ||
-    !ADMIN_ROLES.includes(profile.role as AdminRole)
-  ) {
-    return null;
-  }
-
-  return {
-    userId: user.id,
-    email: user.email ?? "",
-    role: profile.role as AdminRole,
-  };
+  return { userId: ctx.userId, email: ctx.email, role: ctx.role as AdminRole };
 }
 
 export type TeamLeadRole = "team_lead" | "admin" | "super_admin";
@@ -61,34 +39,11 @@ const TEAM_LEAD_ROLES: TeamLeadRole[] = ["team_lead", "admin", "super_admin"];
 // check (schema.sql) — this just gives a clean UI gate/error instead of
 // letting a rep's archive attempt fail silently at the DB.
 export async function getTeamLeadSession(): Promise<TeamLeadSession | null> {
-  const supabase = await createClient();
-  const {
-    data: { user },
-  } = await supabase.auth.getUser();
-
-  if (!user) {
+  const ctx = await getAuthContext();
+  if (!ctx || !TEAM_LEAD_ROLES.includes(ctx.role as TeamLeadRole)) {
     return null;
   }
-
-  const { data: profile } = await supabase
-    .from("profiles")
-    .select("role, active")
-    .eq("id", user.id)
-    .single();
-
-  if (
-    !profile ||
-    !profile.active ||
-    !TEAM_LEAD_ROLES.includes(profile.role as TeamLeadRole)
-  ) {
-    return null;
-  }
-
-  return {
-    userId: user.id,
-    email: user.email ?? "",
-    role: profile.role as TeamLeadRole,
-  };
+  return { userId: ctx.userId, email: ctx.email, role: ctx.role as TeamLeadRole };
 }
 
 // Defense-in-depth check for admin/super_admin, meant to be called at the
