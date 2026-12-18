@@ -1,9 +1,8 @@
 "use server";
 
 import { after } from "next/server";
-import { getSession, type UserSession } from "@/lib/auth/session";
-import { createClient } from "@/lib/supabase/server";
-import { createAdminClient } from "@/lib/supabase/admin";
+import { getSession } from "@/lib/auth/session";
+import { canManage, enrich, listSurveysFor, surveyContext, type Ctx, type SurveyListItem, type SurveyListResult } from "@/lib/site-surveys/list";
 import { notifySurveyEvent } from "@/lib/site-surveys/email";
 import { blockAppliesOn, computeOpenSlots, fitsAvailability, type AvailabilityBlock } from "@/lib/site-surveys/availability";
 import {
@@ -19,7 +18,6 @@ import {
   logEvent,
   openSlots,
   signedHic,
-  viewerKind,
 } from "@/lib/site-surveys/server";
 import { addDays, laDate, laToUtc } from "@/lib/site-surveys/time";
 import {
@@ -39,20 +37,11 @@ const PHOTO_BUCKET = "site-survey-photos";
 const RESCHEDULABLE: SurveyStatus[] = ["scheduled", "rescheduled", "not_home", "unable_to_reach", "need_access"];
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
-type Ctx = {
-  session: UserSession;
-  kind: SurveyViewerKind;
-  supabase: Awaited<ReturnType<typeof createClient>>;
-  admin: ReturnType<typeof createAdminClient>;
-};
-
 async function context(): Promise<Ctx | null> {
   const session = await getSession();
   if (!session) return null;
-  return { session, kind: viewerKind(session), supabase: await createClient(), admin: createAdminClient() };
+  return surveyContext(session);
 }
-
-const canManage = (kind: SurveyViewerKind) => kind === "admin" || kind === "tech";
 
 // The survey if this user can see it (RLS: admin/tech, or closer).
 async function visibleSurvey(ctx: Ctx, surveyId: string): Promise<SiteSurvey | null> {
@@ -645,83 +634,16 @@ export async function resendSurveyEmails(surveyId: string): Promise<{ ok: true }
 
 // ── calendar / lists ───────────────────────────────────────────────────
 
-export type SurveyListItem = {
-  survey: SiteSurvey;
-  closerName: string | null;
-  conflict: boolean;
-  email: "sent" | "problem" | "none";
-};
+export type { SurveyListItem } from "@/lib/site-surveys/list";
 
 export async function listSurveys(input: {
   from: string; // ISO
   to: string; // ISO
   filter?: "all" | "unlinked" | "review";
-}): Promise<{ items: SurveyListItem[]; blocks: AvailabilityBlock[]; viewer: SurveyViewerKind; technicianId: string | null; mode: string }> {
+}): Promise<SurveyListResult> {
   const ctx = await context();
   if (!ctx) return { items: [], blocks: [], viewer: "rep", technicianId: null, mode: "weekly" };
-  let q = ctx.supabase.from("site_surveys").select(SURVEY_COLUMNS).order("scheduled_start");
-  if (input.filter === "unlinked" && canManage(ctx.kind)) q = q.is("appointment_id", null).neq("status", "canceled");
-  else if (input.filter === "review" && canManage(ctx.kind)) q = q.not("needs_review", "is", null);
-  else q = q.lt("scheduled_start", input.to).gt("scheduled_end", input.from);
-  const { data } = await q;
-  const surveys = (data ?? []) as SiteSurvey[];
-
-  const { items, settings, availability, tech } = await enrich(ctx, surveys);
-  return {
-    items,
-    blocks: canManage(ctx.kind) && settings.availability_mode === "weekly" ? (availability?.blocks ?? []) : [],
-    viewer: ctx.kind,
-    technicianId: tech?.id ?? null,
-    mode: settings.availability_mode,
-  };
-}
-
-// Closer names, conflict flags and the email indicator for a list of surveys.
-async function enrich(ctx: Ctx, surveys: SiteSurvey[]) {
-  const settings = await loadSettings(ctx.admin);
-  const tech = await getTechnician(ctx.admin);
-  const availability = tech ? await loadAvailabilityData(ctx.admin, tech.id) : null;
-
-  const apptIds = [...new Set(surveys.map((s) => s.appointment_id).filter(Boolean))] as string[];
-  const closerByAppt = new Map<string, string>();
-  if (apptIds.length) {
-    const { data: rows } = await ctx.admin
-      .from("appointment_assignments")
-      .select("appointment_id, profile:profiles!user_id(full_name)")
-      .in("appointment_id", apptIds)
-      .eq("role", "closer");
-    for (const r of (rows ?? []) as unknown as { appointment_id: string; profile: { full_name: string } | null }[]) {
-      const prev = closerByAppt.get(r.appointment_id);
-      closerByAppt.set(r.appointment_id, [prev, r.profile?.full_name].filter(Boolean).join(", "));
-    }
-  }
-
-  // Email indicator from the latest event's sends: a problem if any
-  // failed or was skipped for a reason other than being turned off.
-  const emailBySurvey = new Map<string, "sent" | "problem">();
-  if (surveys.length) {
-    const { data: logs } = await ctx.supabase
-      .from("site_survey_email_log")
-      .select("survey_id, status, reason, event, created_at")
-      .in("survey_id", surveys.map((s) => s.id))
-      .order("created_at", { ascending: false });
-    const latestEvent = new Map<string, string>();
-    for (const l of logs ?? []) {
-      if (!latestEvent.has(l.survey_id)) latestEvent.set(l.survey_id, l.event);
-      if (l.event !== latestEvent.get(l.survey_id)) continue;
-      const problem = l.status === "failed" || (l.status === "skipped" && l.reason !== "turned off in settings");
-      if (problem) emailBySurvey.set(l.survey_id, "problem");
-      else if (l.status === "sent" && !emailBySurvey.has(l.survey_id)) emailBySurvey.set(l.survey_id, "sent");
-    }
-  }
-
-  const items: SurveyListItem[] = surveys.map((s) => ({
-    survey: s,
-    closerName: s.appointment_id ? (closerByAppt.get(s.appointment_id) ?? null) : null,
-    conflict: availability ? isConflict(s, settings, availability) : false,
-    email: emailBySurvey.get(s.id) ?? "none",
-  }));
-  return { items, settings, availability, tech };
+  return listSurveysFor(ctx, input);
 }
 
 // Search every survey (any date) by customer, address, phone, email or

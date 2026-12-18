@@ -6,7 +6,8 @@ import { Button } from "@/components/ui/button";
 import { cn } from "@/components/ui/cn";
 import { useSwipe } from "@/lib/use-swipe";
 import { blockAppliesOn, type AvailabilityBlock } from "@/lib/site-surveys/availability";
-import { addDays, formatDateOnly, formatLongDay, formatRange, formatTime, laDate, laTime, laToUtc, minutesToTime, timeToMinutes, weekday } from "@/lib/site-surveys/time";
+import { addDays, formatDateOnly, formatLongDay, formatRange, formatTime, laDate, laTime, laToUtc, minutesToTime, timeToMinutes } from "@/lib/site-surveys/time";
+import { LIST_DAYS, monthGridStart, rangeFor, rangeKey, weekStart, type Filter, type View } from "@/lib/site-surveys/calendar-range";
 import { STATUS_COLOR, STATUS_LABEL, SURVEY_STATUSES, type SurveyStatus, type SurveyViewerKind } from "@/lib/site-surveys/types";
 import { listSurveys, searchSurveys, type SurveyListItem } from "../actions";
 import { BlockSheet } from "./availability-client";
@@ -15,11 +16,6 @@ import { NewSurveySheet } from "./new-survey";
 import { Sheet } from "./sheet";
 import { SurveyDetailSheet } from "./survey-detail";
 
-type View = "day" | "week" | "month" | "list";
-
-// The list view shows every survey from today through this many days out.
-const LIST_DAYS = 180;
-type Filter = "all" | "unlinked" | "review";
 // The filter menu: everything, one status, or the Unlinked / Needs review lists.
 type MenuValue = Filter | SurveyStatus;
 
@@ -30,14 +26,6 @@ const DAY_END = 24;
 const HOUR_PX = 60;
 const DEFAULT_SCROLL_HOUR = 7;
 
-function weekStart(date: string): string {
-  return addDays(date, -weekday(date));
-}
-
-function monthGridStart(date: string): string {
-  return weekStart(`${date.slice(0, 7)}-01`);
-}
-
 // "Dec 13 – 19", or "Dec 27 – Jan 2" across months.
 function shortWeek(start: string): string {
   const md = (d: string) => new Intl.DateTimeFormat("en-US", { month: "short", day: "numeric", timeZone: "UTC" }).format(new Date(`${d}T12:00:00Z`));
@@ -45,22 +33,33 @@ function shortWeek(start: string): string {
   return `${md(start)} – ${start.slice(0, 7) === end.slice(0, 7) ? Number(end.slice(8)) : md(end)}`;
 }
 
-function rangeFor(view: View, anchor: string, today: string, status: SurveyStatus | null): { from: string; to: string } {
-  // A status filter in List view also looks back (e.g. recent Completed).
-  if (view === "list") return { from: status ? addDays(today, -LIST_DAYS) : today, to: addDays(today, LIST_DAYS) };
-  if (view === "day") return { from: anchor, to: addDays(anchor, 1) };
-  if (view === "week") {
-    const s = weekStart(anchor);
-    return { from: s, to: addDays(s, 7) };
-  }
-  const s = monthGridStart(anchor);
-  return { from: s, to: addDays(s, 42) };
-}
 
 // The survey calendar: day (as a list or timeline), week, month and all
 // upcoming, color-coded by status. Admins and the tech manage it; reps get
 // it read-only with just their own surveys.
-export function SurveyCalendar({ viewer, initialSurveyId, today }: { viewer: SurveyViewerKind; initialSurveyId: string | null; today: string }) {
+// What the page already loaded on the server for the opening view (today,
+// Day, all), so the calendar can show it without a second round trip.
+export type SurveyCalendarSeed = {
+  key: string;
+  items: SurveyListItem[];
+  blocks: AvailabilityBlock[];
+  technicianId: string | null;
+  // Server time it was loaded (ms). Back/forward can replay an old page,
+  // so an old seed is ignored and the calendar fetches fresh data instead.
+  at: number;
+};
+
+export function SurveyCalendar({
+  viewer,
+  initialSurveyId,
+  today,
+  initial,
+}: {
+  viewer: SurveyViewerKind;
+  initialSurveyId: string | null;
+  today: string;
+  initial?: SurveyCalendarSeed;
+}) {
   const router = useRouter();
   // Opens on today's surveys as a list; the hour grid is one tap away.
   const [view, setView] = useState<View>("day");
@@ -74,17 +73,19 @@ export function SurveyCalendar({ viewer, initialSurveyId, today }: { viewer: Sur
   const [searchOpen, setSearchOpen] = useState(false);
   const [query, setQuery] = useState("");
   const [results, setResults] = useState<SurveyListItem[] | null>(null);
-  const [items, setItems] = useState<SurveyListItem[]>([]);
-  const [blocks, setBlocks] = useState<AvailabilityBlock[]>([]);
-  const [technicianId, setTechnicianId] = useState<string | null>(null);
-  const [loading, setLoading] = useState(true);
+  const [items, setItems] = useState<SurveyListItem[]>(initial?.items ?? []);
+  const [blocks, setBlocks] = useState<AvailabilityBlock[]>(initial?.blocks ?? []);
+  const [technicianId, setTechnicianId] = useState<string | null>(initial?.technicianId ?? null);
+  const [loading, setLoading] = useState(!initial);
   const [openId, setOpenId] = useState<string | null>(initialSurveyId);
   const [creating, setCreating] = useState(false);
   const [slotMenu, setSlotMenu] = useState<{ date: string; time: string } | null>(null);
   const [blocking, setBlocking] = useState<{ date: string; time?: string } | null>(null);
   // Which range the loaded items belong to, so the auto-scroll never uses
   // the previous day's surveys.
-  const [loadedKey, setLoadedKey] = useState<string | null>(null);
+  const [loadedKey, setLoadedKey] = useState<string | null>(initial?.key ?? null);
+  // The seed is used at most once, for the first load only.
+  const seedKey = useRef<string | null>(initial?.key ?? null);
   const scrollRef = useRef<HTMLDivElement>(null);
   const scrolledFor = useRef<string | null>(null);
 
@@ -95,13 +96,18 @@ export function SurveyCalendar({ viewer, initialSurveyId, today }: { viewer: Sur
     setItems(res.items);
     setBlocks(res.blocks);
     setTechnicianId(res.technicianId);
-    setLoadedKey(`${view}|${anchor}|${filter}|${status}`);
+    setLoadedKey(rangeKey(view, anchor, filter, status));
     setLoading(false);
   }, [view, anchor, filter, today, status]);
 
   useEffect(() => {
-    // eslint-disable-next-line react-hooks/set-state-in-effect -- fetch for the visible range
+    // First load: skip the fetch if the page already loaded this exact
+    // range in the last 30 seconds.
+    const seeded = seedKey.current;
+    seedKey.current = null;
+    if (seeded && seeded === rangeKey(view, anchor, filter, status) && initial && Math.abs(Date.now() - initial.at) < 30_000) return;
     void load();
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- view/anchor/filter/status are already load's deps
   }, [load]);
   // Search runs across every survey, a moment after typing stops.
   const term = query.trim();
@@ -137,7 +143,7 @@ export function SurveyCalendar({ viewer, initialSurveyId, today }: { viewer: Sur
   // Scroll to the earliest survey once per day/week shown (not on every
   // live refresh, so it doesn't jump while someone is looking).
   useEffect(() => {
-    const key = `${view}|${anchor}|${filter}|${status}`;
+    const key = rangeKey(view, anchor, filter, status);
     const el = scrollRef.current;
     if (!el || loadedKey !== key || scrolledFor.current === `${key}|${dayMode}`) return;
     scrolledFor.current = `${key}|${dayMode}`;
