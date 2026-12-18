@@ -94,6 +94,7 @@ export function AppointmentsClient({
           appointments={appointmentsState}
           statuses={statuses}
           leadById={leadById}
+          assignments={assignments}
           onSelect={setSelectedId}
         />
       ) : (

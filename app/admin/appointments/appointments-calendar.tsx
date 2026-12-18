@@ -2,7 +2,7 @@
 
 import { useEffect, useRef, useState } from "react";
 import { cn } from "@/components/ui/cn";
-import type { Appointment, AppointmentLead, AppointmentStatus } from "./types";
+import type { Appointment, AppointmentAssignment, AppointmentLead, AppointmentStatus } from "./types";
 
 // Mirrors AppointmentsCalendarView.swift's exact three sub-modes and
 // behavior (iOS has no built-in calendar-grid component either — this is
@@ -45,16 +45,22 @@ export function AppointmentsCalendar({
   appointments,
   statuses,
   leadById,
+  assignments = [],
   onSelect,
   className,
 }: {
   appointments: Appointment[];
   statuses: AppointmentStatus[];
   leadById: Map<string, AppointmentLead>;
+  // Opener/closer names for the Day list cards.
+  assignments?: AppointmentAssignment[];
   onSelect: (appointmentId: string) => void;
   className?: string;
 }) {
   const [subMode, setSubMode] = useState<SubMode>("day");
+  // Day opens as a list of that day's appointments; the hour grid is one
+  // tap away (same as the site survey calendar).
+  const [dayMode, setDayMode] = useState<"list" | "timeline">("list");
   const [referenceDate, setReferenceDate] = useState(() => new Date());
 
   function step(direction: number) {
@@ -101,6 +107,24 @@ export function AppointmentsCalendar({
             {mode}
           </button>
         ))}
+        {subMode === "day" && (
+          <div className="flex shrink-0 rounded border border-black/10 dark:border-white/15">
+            {(["list", "timeline"] as const).map((m) => (
+              <button
+                key={m}
+                onClick={() => setDayMode(m)}
+                aria-label={m === "list" ? "Day as a list" : "Day as a timeline"}
+                title={m === "list" ? "List" : "Timeline"}
+                className={cn(
+                  "flex w-8 items-center justify-center rounded py-1",
+                  dayMode === m ? "bg-black text-white dark:bg-white dark:text-black" : "text-black/60 hover:bg-black/5 dark:text-white/60 dark:hover:bg-white/5"
+                )}
+              >
+                {m === "list" ? <ListIcon /> : <ClockIcon />}
+              </button>
+            ))}
+          </div>
+        )}
       </div>
 
       <div className="duo-calendar-period flex shrink-0 items-center justify-between border-b border-black/10 px-3 py-2 dark:border-white/10">
@@ -134,9 +158,113 @@ export function AppointmentsCalendar({
           onSelectDay={jumpToDay}
         />
       )}
-      {subMode === "day" && (
+      {subMode === "day" && dayMode === "list" && (
+        <DayList
+          referenceDate={referenceDate}
+          appointments={appointments}
+          leadById={leadById}
+          statuses={statuses}
+          assignments={assignments}
+          onSelect={onSelect}
+        />
+      )}
+      {subMode === "day" && dayMode === "timeline" && (
         <DayGrid referenceDate={referenceDate} appointments={appointments} leadById={leadById} statusColor={statusColor} onSelect={onSelect} />
       )}
+    </div>
+  );
+}
+
+function ListIcon() {
+  return (
+    <svg viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeWidth={2} strokeLinecap="round" className="h-4 w-4" aria-hidden>
+      <path d="M7 5h10M7 10h10M7 15h10M3 5h.01M3 10h.01M3 15h.01" />
+    </svg>
+  );
+}
+
+function ClockIcon() {
+  return (
+    <svg viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeWidth={2} strokeLinecap="round" className="h-4 w-4" aria-hidden>
+      <circle cx="10" cy="10" r="7" />
+      <path d="M10 6v4l2.5 2" />
+    </svg>
+  );
+}
+
+// One day's appointments as cards in time order: time and status, customer
+// and address, and who's opening/closing.
+function DayList({
+  referenceDate,
+  appointments,
+  leadById,
+  statuses,
+  assignments,
+  onSelect,
+}: {
+  referenceDate: Date;
+  appointments: Appointment[];
+  leadById: Map<string, AppointmentLead>;
+  statuses: AppointmentStatus[];
+  assignments: AppointmentAssignment[];
+  onSelect: (id: string) => void;
+}) {
+  const dayAppointments = appointments
+    .filter((a) => isSameDay(new Date(a.scheduled_at), referenceDate))
+    .sort((a, b) => a.scheduled_at.localeCompare(b.scheduled_at));
+  const names = (id: string, role: "opener" | "closer") =>
+    assignments
+      .filter((x) => x.appointment_id === id && x.role === role)
+      .map((x) => x.full_name)
+      .join(", ");
+
+  return (
+    <div className="min-h-0 max-h-[85vh] flex-1 space-y-2 overflow-y-auto p-2">
+      {dayAppointments.length === 0 ? (
+        <p className="p-2 text-sm text-black/50 dark:text-white/50">No appointments this day.</p>
+      ) : (
+        <p className="px-1 text-xs text-black/50 dark:text-white/50">
+          {dayAppointments.length} appointment{dayAppointments.length === 1 ? "" : "s"}
+        </p>
+      )}
+      {dayAppointments.map((a) => {
+        const lead = leadById.get(a.lead_id);
+        const status = statuses.find((s) => s.id === a.status_id);
+        const color = status?.color ?? "#6B7280";
+        const opener = names(a.id, "opener");
+        const closer = names(a.id, "closer");
+        const address = lead ? [lead.address_line, [lead.city, lead.state].filter(Boolean).join(", ")].filter(Boolean).join(", ") : "";
+        return (
+          <button
+            key={a.id}
+            onClick={() => onSelect(a.id)}
+            className="flex w-full items-stretch gap-3 rounded-xl border border-black/10 p-3 text-left active:bg-black/5 dark:border-white/10 dark:active:bg-white/5"
+          >
+            <span className="w-1.5 shrink-0 rounded-full" style={{ backgroundColor: color }} />
+            <span className="min-w-0 flex-1">
+              <span className="flex items-center gap-2">
+                <span className="text-sm font-semibold">
+                  {new Date(a.scheduled_at).toLocaleTimeString(undefined, { hour: "numeric", minute: "2-digit" })}
+                </span>
+                {status && (
+                  <span className="truncate rounded-full px-2 py-0.5 text-[11px] font-medium" style={{ backgroundColor: `${color}22`, color }}>
+                    {status.name}
+                  </span>
+                )}
+              </span>
+              <span className="mt-0.5 block truncate text-sm font-medium">
+                {lead ? [lead.first_name, lead.last_name].filter(Boolean).join(" ") || "Unknown lead" : "Unknown lead"}
+              </span>
+              {address && <span className="block truncate text-xs text-black/60 dark:text-white/60">{address}</span>}
+              {(opener || closer) && (
+                <span className="block truncate text-xs text-black/50 dark:text-white/50">
+                  {[opener && `Opener: ${opener}`, closer && `Closer: ${closer}`].filter(Boolean).join(" · ")}
+                </span>
+              )}
+            </span>
+          </button>
+        );
+      })}
     </div>
   );
 }

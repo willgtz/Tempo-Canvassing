@@ -479,6 +479,7 @@ export function AppointmentsExplorer({
           appointments={visibleAppointments}
           statuses={statuses}
           leadById={leadById}
+          assignments={assignments}
           onSelect={setSelectedId}
         />
       )}
