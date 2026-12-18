@@ -37,8 +37,8 @@ export default async function SiteSurveysLayout({ children }: { children: React.
     // Locked to the screen like the appointments page, so the calendar
     // scrolls inside itself; other survey pages scroll in the inner div.
     <div className="flex h-dvh flex-col overflow-hidden">
-      <nav className="hidden flex-wrap items-center justify-between gap-3 border-b border-black/10 px-6 py-3 md:flex dark:border-white/10">
-        <span className="text-sm font-medium">{session.fullName}</span>
+      {/* No name here: one tight row of links leaves more room for the calendar. */}
+      <nav className="hidden items-center border-b border-black/10 px-6 py-2 md:flex dark:border-white/10">
         <div className="flex flex-wrap items-center gap-2">
           {links.map((l) => (
             <Link key={l.href} href={l.href} className={PILL}>
