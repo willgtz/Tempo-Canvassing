@@ -109,7 +109,12 @@ export function SurveyCalendar({ viewer, initialSurveyId, today }: { viewer: Sur
     const relevant = view === "day" ? live.filter((i) => laDate(new Date(i.survey.scheduled_start)) === anchor) : live;
     const minutes = relevant.map((i) => timeToMinutes(laTime(new Date(i.survey.scheduled_start))));
     const hour = minutes.length ? Math.floor(Math.min(...minutes) / 60) : DEFAULT_SCROLL_HOUR;
-    el.scrollTop = Math.max(0, hour * HOUR_PX - (view === "day" ? 8 : 0));
+    const top = Math.max(0, hour * HOUR_PX - (view === "day" ? 8 : 0));
+    // Set now and again after layout settles (Safari can drop the first one).
+    el.scrollTop = top;
+    requestAnimationFrame(() => {
+      if (scrolledFor.current === key && el.scrollTop === 0) el.scrollTop = top;
+    });
   }, [loadedKey, items, view, anchor, filter]);
 
   const step = (dir: -1 | 1) => {
@@ -132,36 +137,10 @@ export function SurveyCalendar({ viewer, initialSurveyId, today }: { viewer: Sur
   const NAV_BTN = "flex h-8 w-8 items-center justify-center rounded-full text-lg leading-none hover:bg-black/5 active:bg-black/10 dark:hover:bg-white/10";
 
   return (
-    <div className="mx-auto flex min-h-0 w-full max-w-6xl flex-1 flex-col gap-1.5 px-2 pb-1 pt-2 sm:px-3 md:gap-3 md:p-6">
-      <div className="hidden items-center justify-between gap-2 md:flex">
-        <h1 className="text-xl font-semibold">{viewer === "tech" ? "My Survey Calendar" : "Site Surveys"}</h1>
-        <Button type="button" size="md" onClick={() => setCreating(true)}>
-          + New Survey
-        </Button>
-      </div>
-
-      {/* One compact toolbar: a single row on wide screens (iPhone Fold inner
-          screen, tablets), two short rows on a phone. */}
+    <div className="mx-auto flex min-h-0 w-full max-w-6xl flex-1 flex-col gap-1.5 px-2 pb-1 pt-2 sm:px-3 md:gap-2 md:px-6 md:pb-3 md:pt-3">
+      {/* One compact toolbar, left-aligned: view + filter, date, then New
+          Survey on the right. Wraps to two short rows on a phone. */}
       <div className="flex flex-wrap items-center gap-x-2 gap-y-1.5">
-        <div className="flex min-w-[14rem] flex-1 items-center gap-0.5">
-          {filter === "all" ? (
-            <>
-              <button type="button" onClick={() => step(-1)} className={NAV_BTN} aria-label="Previous">
-                ‹
-              </button>
-              <button type="button" onClick={() => setAnchor(today)} className="h-7 rounded-full border border-black/15 px-2.5 text-xs font-medium dark:border-white/20">
-                Today
-              </button>
-              <button type="button" onClick={() => step(1)} className={NAV_BTN} aria-label="Next">
-                ›
-              </button>
-              <p className="ml-1 min-w-0 flex-1 truncate text-sm font-semibold">{title}</p>
-            </>
-          ) : (
-            <p className="min-w-0 flex-1 truncate text-sm font-semibold">{filter === "unlinked" ? "Unlinked surveys" : "Needs review"}</p>
-          )}
-          {loading && <span className="shrink-0 text-[11px] text-black/40 dark:text-white/40">Loading…</span>}
-        </div>
         <div className="flex items-center gap-1.5">
           <div className="inline-flex rounded-full border border-black/15 p-0.5 dark:border-white/20">
             {(["day", "week", "month"] as const).map((v) => (
@@ -182,14 +161,33 @@ export function SurveyCalendar({ viewer, initialSurveyId, today }: { viewer: Sur
             ))}
           </div>
           <FilterMenu value={filter} onChange={setFilter} />
-          <button
-            type="button"
-            onClick={() => setCreating(true)}
-            className="h-8 rounded-full bg-blue-600 px-3 text-xs font-semibold text-white active:bg-blue-700 md:hidden"
-          >
-            + New
-          </button>
         </div>
+        <div className="flex min-w-0 items-center gap-0.5">
+          {filter === "all" ? (
+            <>
+              <button type="button" onClick={() => step(-1)} className={NAV_BTN} aria-label="Previous">
+                ‹
+              </button>
+              <button type="button" onClick={() => setAnchor(today)} className="h-7 rounded-full border border-black/15 px-2.5 text-xs font-medium dark:border-white/20">
+                Today
+              </button>
+              <button type="button" onClick={() => step(1)} className={NAV_BTN} aria-label="Next">
+                ›
+              </button>
+              <p className="ml-1 min-w-0 truncate text-sm font-semibold">{title}</p>
+            </>
+          ) : (
+            <p className="min-w-0 truncate text-sm font-semibold">{filter === "unlinked" ? "Unlinked surveys" : "Needs review"}</p>
+          )}
+          {loading && <span className="ml-1 shrink-0 text-[11px] text-black/40 dark:text-white/40">Loading…</span>}
+        </div>
+        <button
+          type="button"
+          onClick={() => setCreating(true)}
+          className="ml-auto h-8 shrink-0 rounded-full bg-blue-600 px-3.5 text-xs font-semibold text-white active:bg-blue-700 md:text-sm"
+        >
+          + New Survey
+        </button>
       </div>
 
       {filter !== "all" ? (
