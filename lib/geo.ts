@@ -3,7 +3,11 @@
 // location verification (lead-detail-panel.tsx), so the exact same
 // getCurrentPosition behavior/timeout/error copy is reused instead of
 // diverging between the two call sites.
-export function getCurrentLocation(): Promise<{ lat: number; lng: number }> {
+// maxAgeMs: accept a reading the phone already has from the last N ms
+// instead of waiting for a brand-new GPS fix (0 = always a new fix, the
+// default). The leads map tracks location continuously, so a recent
+// reading is usually there and comes back instantly.
+export function getCurrentLocation({ maxAgeMs = 0 }: { maxAgeMs?: number } = {}): Promise<{ lat: number; lng: number }> {
   return new Promise((resolve, reject) => {
     if (!navigator.geolocation) {
       reject(new Error("Geolocation isn't supported by this browser."));
@@ -12,7 +16,7 @@ export function getCurrentLocation(): Promise<{ lat: number; lng: number }> {
     navigator.geolocation.getCurrentPosition(
       (pos) => resolve({ lat: pos.coords.latitude, lng: pos.coords.longitude }),
       (err) => reject(new Error(locationErrorMessage(err))),
-      { enableHighAccuracy: true, timeout: 10000 }
+      { enableHighAccuracy: true, timeout: 10000, maximumAge: maxAgeMs }
     );
   });
 }

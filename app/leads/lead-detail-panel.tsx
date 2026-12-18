@@ -201,7 +201,9 @@ export function LeadDetailPanel({
   async function captureDoorKnockLocation(): Promise<{ lat?: number; lng?: number }> {
     let location: { lat: number; lng: number } | null = null;
     try {
-      location = await getCurrentLocation();
+      // A reading from the last 15s is still where the rep is standing;
+      // this saves waiting on a new GPS fix before every save.
+      location = await getCurrentLocation({ maxAgeMs: 15_000 });
     } catch {
       // Falls through to the "can't verify your location" notice below.
     }
