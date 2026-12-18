@@ -1,10 +1,11 @@
 "use client";
 
-import { useState, useTransition } from "react";
+import { useEffect, useMemo, useState, useTransition } from "react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { AddressAutocomplete } from "@/components/address-autocomplete";
-import { matchAddress, type AddressMatch } from "../actions";
+import { formatDay } from "@/lib/site-surveys/time";
+import { listReadyAppointments, matchAddress, type AddressMatch, type ReadyAppointment } from "../actions";
 import { BookingFlow, type BookingTarget } from "./booking-flow";
 import { Sheet } from "./sheet";
 import { MatchList } from "./survey-detail";
@@ -25,6 +26,25 @@ export function NewSurveySheet({ onClose, onBooked }: { onClose: () => void; onB
   const [target, setTarget] = useState<BookingTarget | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [isSearching, startSearch] = useTransition();
+  const [ready, setReady] = useState<ReadyAppointment[] | null>(null);
+
+  useEffect(() => {
+    let live = true;
+    void listReadyAppointments().then((r) => live && setReady(r));
+    return () => {
+      live = false;
+    };
+  }, []);
+
+  // Typing an address (or a name) narrows the ready list.
+  const readyShown = useMemo(() => {
+    const words = line.toLowerCase().split(/\s+/).filter(Boolean);
+    if (!ready || !words.length) return ready ?? [];
+    return ready.filter((a) => {
+      const hay = `${a.customer_name} ${a.address}`.toLowerCase();
+      return words.every((w) => hay.includes(w));
+    });
+  }, [ready, line]);
 
   const fullAddress = [line, [city, state].filter(Boolean).join(", "), zip].filter(Boolean).join(" ");
 
@@ -42,13 +62,17 @@ export function NewSurveySheet({ onClose, onBooked }: { onClose: () => void; onB
     });
   }
 
+  function pickReady(a: ReadyAppointment) {
+    setTarget({ kind: "book", appointmentId: a.appointment_id, summary: { name: a.customer_name, address: a.address, email: a.email } });
+  }
+
   function pickAppointment(m: AddressMatch) {
     setTarget({ kind: "book", appointmentId: m.appointment_id, summary: { name: m.customer_name, address: m.address, email: null } });
   }
 
   if (target) {
     return (
-      <Sheet title="New site survey: pick a time" onClose={onClose} z={70}>
+      <Sheet title="New site survey: pick a time" onClose={onClose} z={70} tall>
         <button type="button" onClick={() => setTarget(null)} className="mb-3 text-sm font-medium text-blue-600 dark:text-blue-400">
           ‹ Change customer
         </button>
@@ -61,7 +85,7 @@ export function NewSurveySheet({ onClose, onBooked }: { onClose: () => void; onB
   const possible = (matches ?? []).filter((m) => m.match_type === "possible");
 
   return (
-    <Sheet title="New site survey" onClose={onClose} z={70}>
+    <Sheet title="New site survey" onClose={onClose} z={70} tall>
       <div className="space-y-4">
         <div className="space-y-2">
           <label className="text-xs font-medium">Customer address</label>
@@ -92,6 +116,40 @@ export function NewSurveySheet({ onClose, onBooked }: { onClose: () => void; onB
         </div>
 
         {error && <p className="text-sm text-red-600 dark:text-red-400">{error}</p>}
+
+        {matches === null && !unlinked && (
+          <div className="space-y-2">
+            <div className="flex items-baseline justify-between gap-2">
+              <p className="text-sm font-semibold">Ready to schedule</p>
+              <p className="text-[11px] text-black/50 dark:text-white/50">Signed HIC, no survey · last 60 days</p>
+            </div>
+            <div className="max-h-[45dvh] space-y-1.5 overflow-y-auto overscroll-contain rounded-xl border border-black/10 p-1.5 dark:border-white/10">
+              {ready === null ? (
+                <p className="p-2 text-sm text-black/50 dark:text-white/50">Loading…</p>
+              ) : readyShown.length === 0 ? (
+                <p className="p-2 text-sm text-black/50 dark:text-white/50">
+                  {ready.length === 0 ? "Every recent signed HIC already has a survey." : "None match — tap Find appointment to search all appointments."}
+                </p>
+              ) : (
+                readyShown.map((a) => (
+                  <button
+                    key={a.appointment_id}
+                    type="button"
+                    onClick={() => pickReady(a)}
+                    className="block w-full rounded-lg border border-black/10 p-2.5 text-left active:bg-black/5 dark:border-white/10 dark:active:bg-white/5"
+                  >
+                    <span className="flex items-center justify-between gap-2">
+                      <span className="truncate text-sm font-medium">{a.customer_name}</span>
+                      {a.signed_at && <span className="shrink-0 text-[11px] text-black/50 dark:text-white/50">Signed {formatDay(a.signed_at)}</span>}
+                    </span>
+                    <span className="block truncate text-xs text-black/60 dark:text-white/60">{a.address || "No address"}</span>
+                    {a.closer_name && <span className="block truncate text-xs text-black/50 dark:text-white/50">Closer: {a.closer_name}</span>}
+                  </button>
+                ))
+              )}
+            </div>
+          </div>
+        )}
 
         {matches && exact.length === 1 && !showAll && !unlinked && (
           <div className="space-y-2 rounded-xl border border-green-600/30 bg-green-600/5 p-3">

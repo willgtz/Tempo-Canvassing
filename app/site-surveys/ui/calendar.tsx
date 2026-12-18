@@ -6,8 +6,8 @@ import { Button } from "@/components/ui/button";
 import { cn } from "@/components/ui/cn";
 import { blockAppliesOn, type AvailabilityBlock } from "@/lib/site-surveys/availability";
 import { addDays, formatDateOnly, formatLongDay, formatRange, formatTime, laDate, laTime, laToUtc, minutesToTime, timeToMinutes, weekday } from "@/lib/site-surveys/time";
-import { STATUS_COLOR, type SurveyViewerKind } from "@/lib/site-surveys/types";
-import { listSurveys, type SurveyListItem } from "../actions";
+import { STATUS_COLOR, STATUS_LABEL, SURVEY_STATUSES, type SurveyStatus, type SurveyViewerKind } from "@/lib/site-surveys/types";
+import { listSurveys, searchSurveys, type SurveyListItem } from "../actions";
 import { BlockSheet } from "./availability-client";
 import { EmailDot, StatusChip, surveyAddress, useSurveyChanges } from "./bits";
 import { NewSurveySheet } from "./new-survey";
@@ -19,6 +19,8 @@ type View = "day" | "week" | "month" | "list";
 // The list view shows every survey from today through this many days out.
 const LIST_DAYS = 180;
 type Filter = "all" | "unlinked" | "review";
+// The filter menu: everything, one status, or the Unlinked / Needs review lists.
+type MenuValue = Filter | SurveyStatus;
 
 // Like the appointments calendar: the full 24 hours, scrolled inside the
 // calendar, opening at the earliest survey (7 AM on an empty day).
@@ -42,8 +44,9 @@ function shortWeek(start: string): string {
   return `${md(start)} – ${start.slice(0, 7) === end.slice(0, 7) ? Number(end.slice(8)) : md(end)}`;
 }
 
-function rangeFor(view: View, anchor: string, today: string): { from: string; to: string } {
-  if (view === "list") return { from: today, to: addDays(today, LIST_DAYS) };
+function rangeFor(view: View, anchor: string, today: string, status: SurveyStatus | null): { from: string; to: string } {
+  // A status filter in List view also looks back (e.g. recent Completed).
+  if (view === "list") return { from: status ? addDays(today, -LIST_DAYS) : today, to: addDays(today, LIST_DAYS) };
   if (view === "day") return { from: anchor, to: addDays(anchor, 1) };
   if (view === "week") {
     const s = weekStart(anchor);
@@ -60,6 +63,10 @@ export function SurveyCalendar({ viewer, initialSurveyId, today }: { viewer: Sur
   const [view, setView] = useState<View>("day");
   const [anchor, setAnchor] = useState(today);
   const [filter, setFilter] = useState<Filter>("all");
+  const [status, setStatus] = useState<SurveyStatus | null>(null);
+  const [searchOpen, setSearchOpen] = useState(false);
+  const [query, setQuery] = useState("");
+  const [results, setResults] = useState<SurveyListItem[] | null>(null);
   const [items, setItems] = useState<SurveyListItem[]>([]);
   const [blocks, setBlocks] = useState<AvailabilityBlock[]>([]);
   const [technicianId, setTechnicianId] = useState<string | null>(null);
@@ -76,34 +83,54 @@ export function SurveyCalendar({ viewer, initialSurveyId, today }: { viewer: Sur
 
   const load = useCallback(async () => {
     setLoading(true);
-    const { from, to } = rangeFor(view, anchor, today);
+    const { from, to } = rangeFor(view, anchor, today, status);
     const res = await listSurveys({ from: laToUtc(from, "00:00").toISOString(), to: laToUtc(to, "00:00").toISOString(), filter });
     setItems(res.items);
     setBlocks(res.blocks);
     setTechnicianId(res.technicianId);
-    setLoadedKey(`${view}|${anchor}|${filter}`);
+    setLoadedKey(`${view}|${anchor}|${filter}|${status}`);
     setLoading(false);
-  }, [view, anchor, filter, today]);
+  }, [view, anchor, filter, today, status]);
 
   useEffect(() => {
     // eslint-disable-next-line react-hooks/set-state-in-effect -- fetch for the visible range
     void load();
   }, [load]);
-  useSurveyChanges(() => void load());
+  // Search runs across every survey, a moment after typing stops.
+  const term = query.trim();
+  useEffect(() => {
+    if (term.length < 2) return;
+    let live = true;
+    const t = setTimeout(() => void searchSurveys(term).then((r) => live && setResults(r)), 250);
+    return () => {
+      live = false;
+      clearTimeout(t);
+    };
+  }, [term]);
+  const searching = searchOpen && term.length >= 2;
+
+  useSurveyChanges(() => {
+    void load();
+    if (searching) void searchSurveys(term).then(setResults);
+  });
+
+  // One status picked: only those surveys (Canceled ones then show too).
+  const shown = useMemo(() => (status ? items.filter((i) => i.survey.status === status) : items), [items, status]);
+  const showCanceled = status === "canceled";
 
   const byDate = useMemo(() => {
     const map = new Map<string, SurveyListItem[]>();
-    for (const i of items) {
+    for (const i of shown) {
       const d = laDate(new Date(i.survey.scheduled_start));
       map.set(d, [...(map.get(d) ?? []), i]);
     }
     return map;
-  }, [items]);
+  }, [shown]);
 
   // Scroll to the earliest survey once per day/week shown (not on every
   // live refresh, so it doesn't jump while someone is looking).
   useEffect(() => {
-    const key = `${view}|${anchor}|${filter}`;
+    const key = `${view}|${anchor}|${filter}|${status}`;
     const el = scrollRef.current;
     if (!el || loadedKey !== key || scrolledFor.current === key) return;
     scrolledFor.current = key;
@@ -111,7 +138,7 @@ export function SurveyCalendar({ viewer, initialSurveyId, today }: { viewer: Sur
       el.scrollTop = 0;
       return;
     }
-    const live = items.filter((i) => i.survey.status !== "canceled");
+    const live = shown.filter((i) => showCanceled || i.survey.status !== "canceled");
     if (view === "week" && !window.matchMedia("(min-width: 640px)").matches) {
       const first = el.querySelector<HTMLElement>('[data-has-surveys="true"]');
       el.scrollTop = first ? first.offsetTop - el.offsetTop : 0;
@@ -126,7 +153,7 @@ export function SurveyCalendar({ viewer, initialSurveyId, today }: { viewer: Sur
     requestAnimationFrame(() => {
       if (scrolledFor.current === key && el.scrollTop === 0) el.scrollTop = top;
     });
-  }, [loadedKey, items, view, anchor, filter]);
+  }, [loadedKey, shown, showCanceled, view, anchor, filter, status]);
 
   const step = (dir: -1 | 1) => {
     if (view === "day") setAnchor(addDays(anchor, dir));
@@ -156,13 +183,36 @@ export function SurveyCalendar({ viewer, initialSurveyId, today }: { viewer: Sur
 
   return (
     <div className="mx-auto flex min-h-0 w-full max-w-6xl flex-1 flex-col gap-1.5 px-2 pb-1 pt-2 sm:px-3 md:gap-2 md:px-6 md:pb-3 md:pt-3">
-      {/* One row at every width. On phones the labels shorten (Thu, Dec 17 ·
-          Wk · Mo · +) so everything fits; Today shows there only when you've
-          moved off today. */}
-      <div className="flex items-center gap-1.5 sm:gap-2">
+      {/* One row at every width. On phones the labels shorten and the view
+          and filter switchers become small menus so everything fits; Today
+          shows there only when you've moved off today. */}
+      {searchOpen ? (
+        <div className="flex items-center gap-2">
+          <input
+            autoFocus
+            type="search"
+            value={query}
+            onChange={(e) => setQuery(e.target.value)}
+            placeholder="Search name, address, phone, email, closer…"
+            className="h-9 min-w-0 flex-1 rounded-full border border-black/15 bg-transparent px-3.5 text-base outline-none focus:border-blue-600 md:text-sm dark:border-white/20"
+          />
+          <button
+            type="button"
+            onClick={() => {
+              setSearchOpen(false);
+              setQuery("");
+              setResults(null);
+            }}
+            className="shrink-0 px-1 text-sm font-medium text-blue-600 dark:text-blue-400"
+          >
+            Cancel
+          </button>
+        </div>
+      ) : (
+      <div className="flex items-center gap-1 sm:gap-2">
         <div className="flex min-w-0 flex-1 items-center gap-0.5">
           {filter === "all" && view === "list" ? (
-            <p className="min-w-0 truncate text-sm font-semibold">Upcoming</p>
+            <p className="min-w-0 truncate text-sm font-semibold">{status ? STATUS_LABEL[status] : "Upcoming"}</p>
           ) : filter === "all" ? (
             <>
               <button type="button" onClick={() => step(-1)} className={NAV_BTN} aria-label="Previous">
@@ -188,8 +238,8 @@ export function SurveyCalendar({ viewer, initialSurveyId, today }: { viewer: Sur
           )}
           {loading && <span className="ml-1 hidden shrink-0 text-[11px] text-black/40 sm:inline dark:text-white/40">Loading…</span>}
         </div>
-        <div className="inline-flex shrink-0 rounded-full border border-black/15 p-0.5 dark:border-white/20">
-          {(["day", "week", "month", "list"] as const).map((v) => (
+        <div className="hidden shrink-0 rounded-full border border-black/15 p-0.5 sm:inline-flex dark:border-white/20">
+          {VIEWS.map((v) => (
             <button
               key={v}
               type="button"
@@ -198,16 +248,55 @@ export function SurveyCalendar({ viewer, initialSurveyId, today }: { viewer: Sur
                 setFilter("all");
               }}
               className={cn(
-                "h-7 rounded-full px-1.5 text-xs font-medium sm:px-2.5",
+                "h-7 rounded-full px-2.5 text-xs font-medium capitalize",
                 view === v && filter === "all" ? "bg-black text-white dark:bg-white dark:text-black" : "text-black/70 dark:text-white/70"
               )}
             >
-              <span className="sm:hidden">{v === "day" ? "Day" : v === "week" ? "Wk" : v === "month" ? "Mo" : "List"}</span>
-              <span className="hidden capitalize sm:inline">{v}</span>
+              {v}
             </button>
           ))}
         </div>
-        <FilterMenu value={filter} onChange={setFilter} />
+        <div className="sm:hidden">
+          <Menu
+            label={<span className="capitalize">{filter === "all" ? view : "View"}</span>}
+            active={false}
+            value={filter === "all" ? view : null}
+            options={VIEWS.map((v) => ({ value: v, label: v[0].toUpperCase() + v.slice(1) }))}
+            onChange={(v) => {
+              setView(v as View);
+              setFilter("all");
+            }}
+          />
+        </div>
+        <Menu
+          label={
+            <>
+              <FunnelIcon />
+              <span className={cn("max-w-[7rem] truncate", (status ?? filter) === "all" && "hidden sm:inline")}>{MENU_LABEL[status ?? filter]}</span>
+            </>
+          }
+          active={(status ?? filter) !== "all"}
+          value={status ?? filter}
+          options={MENU_OPTIONS}
+          onChange={(v) => {
+            const m = v as MenuValue;
+            if (m === "all" || m === "unlinked" || m === "review") {
+              setFilter(m);
+              setStatus(null);
+            } else {
+              setFilter("all");
+              setStatus(m);
+            }
+          }}
+        />
+        <button
+          type="button"
+          onClick={() => setSearchOpen(true)}
+          aria-label="Search surveys"
+          className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full border border-black/15 dark:border-white/20"
+        >
+          <SearchIcon />
+        </button>
         <button
           type="button"
           onClick={() => setCreating(true)}
@@ -217,8 +306,24 @@ export function SurveyCalendar({ viewer, initialSurveyId, today }: { viewer: Sur
           +<span className="hidden sm:inline">&nbsp;New Survey</span>
         </button>
       </div>
+      )}
 
-      {filter !== "all" ? (
+      {searchOpen ? (
+        <div className="min-h-0 flex-1 overflow-y-auto">
+          {!searching ? (
+            <p className="py-2 text-sm text-black/50 dark:text-white/50">Type at least 2 letters. Searches every survey, past and future.</p>
+          ) : results === null ? (
+            <p className="py-2 text-sm text-black/50 dark:text-white/50">Searching…</p>
+          ) : (
+            <>
+              <p className="pb-1.5 text-xs text-black/50 dark:text-white/50">
+                {results.length === 100 ? "First 100 matches" : `${results.length} match${results.length === 1 ? "" : "es"}`}, newest first
+              </p>
+              <SurveyList items={results} loading={false} onOpen={setOpenId} empty="No surveys match." />
+            </>
+          )}
+        </div>
+      ) : filter !== "all" ? (
         <div ref={scrollRef} className="min-h-0 flex-1 overflow-y-auto">
           <SurveyList items={items} loading={loading} onOpen={setOpenId} empty={filter === "unlinked" ? "No unlinked surveys." : "Nothing needs review."} />
         </div>
@@ -232,6 +337,7 @@ export function SurveyCalendar({ viewer, initialSurveyId, today }: { viewer: Sur
                 blocks={blocks}
                 onOpen={setOpenId}
                 onEmptyTap={(time) => setSlotMenu({ date: anchor, time })}
+                showCanceled={showCanceled}
               />
             )}
             {view === "week" && (
@@ -263,6 +369,7 @@ export function SurveyCalendar({ viewer, initialSurveyId, today }: { viewer: Sur
                         blocks={blocks}
                         onOpen={setOpenId}
                         onEmptyTap={(time) => setSlotMenu({ date: d, time })}
+                        showCanceled={showCanceled}
                         compact
                       />
                     ))}
@@ -272,7 +379,7 @@ export function SurveyCalendar({ viewer, initialSurveyId, today }: { viewer: Sur
                   {Array.from({ length: 7 }, (_, i) => addDays(weekStart(anchor), i)).map((d) => {
                     const dayItems = byDate.get(d) ?? [];
                     return (
-                      <div key={d} data-has-surveys={dayItems.some((x) => x.survey.status !== "canceled") ? "true" : "false"}>
+                      <div key={d} data-has-surveys={dayItems.some((x) => showCanceled || x.survey.status !== "canceled") ? "true" : "false"}>
                         <p className={cn("mb-1 text-xs font-semibold", d === today ? "text-blue-600 dark:text-blue-400" : "text-black/60 dark:text-white/60")}>
                           {formatDateOnly(d)}
                           {d === today ? " · Today" : ""}
@@ -284,12 +391,13 @@ export function SurveyCalendar({ viewer, initialSurveyId, today }: { viewer: Sur
                 </div>
               </>
             )}
-            {view === "list" && <UpcomingList items={items} loading={loading} today={today} onOpen={setOpenId} />}
+            {view === "list" && <UpcomingList items={shown} loading={loading} today={today} onOpen={setOpenId} status={status} />}
             {view === "month" && (
               <MonthGrid
                 anchor={anchor}
                 today={today}
                 byDate={byDate}
+                showCanceled={showCanceled}
                 onPick={(d) => {
                   setAnchor(d);
                   setView("day");
@@ -360,14 +468,51 @@ export function SurveyCalendar({ viewer, initialSurveyId, today }: { viewer: Sur
   );
 }
 
-const FILTER_LABEL: Record<Filter, string> = { all: "All", unlinked: "Unlinked", review: "Needs review" };
+const VIEWS = ["day", "week", "month", "list"] as const;
+
+const MENU_LABEL: Record<MenuValue, string> = { all: "All", unlinked: "Unlinked", review: "Needs review", ...STATUS_LABEL };
+const MENU_OPTIONS: { value: MenuValue; label: string; color?: string; divider?: boolean }[] = [
+  { value: "all", label: "All" },
+  ...SURVEY_STATUSES.map((st) => ({ value: st, label: STATUS_LABEL[st], color: STATUS_COLOR[st] })),
+  { value: "unlinked", label: "Unlinked", divider: true },
+  { value: "review", label: "Needs review" },
+];
+
+function FunnelIcon() {
+  return (
+    <svg viewBox="0 0 20 20" fill="currentColor" className="h-3.5 w-3.5 shrink-0" aria-hidden>
+      <path d="M3 4.5A1.5 1.5 0 0 1 4.5 3h11A1.5 1.5 0 0 1 17 4.5v1.1a1.5 1.5 0 0 1-.44 1.06L12 11.2v4.3a1 1 0 0 1-1.45.9l-2-1A1 1 0 0 1 8 14.5v-3.3L3.44 6.66A1.5 1.5 0 0 1 3 5.6V4.5Z" />
+    </svg>
+  );
+}
+
+function SearchIcon() {
+  return (
+    <svg viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeWidth={2} className="h-4 w-4" aria-hidden>
+      <circle cx="8.5" cy="8.5" r="5.5" />
+      <path d="m13 13 4 4" strokeLinecap="round" />
+    </svg>
+  );
+}
 
 // A small custom menu rather than a native <select>: iOS zooms the page in
 // on selects with text under 16px.
-function FilterMenu({ value, onChange }: { value: Filter; onChange: (f: Filter) => void }) {
+function Menu({
+  label,
+  active,
+  value,
+  options,
+  onChange,
+}: {
+  label: React.ReactNode;
+  active: boolean;
+  value: string | null;
+  options: { value: string; label: string; color?: string; divider?: boolean }[];
+  onChange: (v: string) => void;
+}) {
   const [open, setOpen] = useState(false);
   return (
-    <div className="relative">
+    <div className="relative shrink-0">
       <button
         type="button"
         onClick={() => setOpen((o) => !o)}
@@ -375,28 +520,36 @@ function FilterMenu({ value, onChange }: { value: Filter; onChange: (f: Filter) 
         aria-expanded={open}
         className={cn(
           "flex h-8 items-center gap-1 rounded-full border px-2.5 text-xs font-medium",
-          value === "all" ? "border-black/15 dark:border-white/20" : "border-blue-600 bg-blue-600 text-white"
+          active ? "border-blue-600 bg-blue-600 text-white" : "border-black/15 dark:border-white/20"
         )}
       >
-        {FILTER_LABEL[value]}
+        {label}
         <span className="text-[9px] opacity-70">▼</span>
       </button>
       {open && (
         <>
           <div className="fixed inset-0 z-20" onClick={() => setOpen(false)} />
-          <div role="menu" className="absolute right-0 z-30 mt-1 w-40 overflow-hidden rounded-xl border border-black/10 bg-white shadow-lg dark:border-white/15 dark:bg-neutral-900">
-            {(["all", "unlinked", "review"] as const).map((f) => (
+          <div
+            role="menu"
+            className="absolute right-0 z-30 mt-1 max-h-[70dvh] w-44 overflow-y-auto rounded-xl border border-black/10 bg-white py-1 shadow-lg dark:border-white/15 dark:bg-neutral-900"
+          >
+            {options.map((o) => (
               <button
-                key={f}
+                key={o.value}
                 type="button"
                 role="menuitem"
                 onClick={() => {
-                  onChange(f);
+                  onChange(o.value);
                   setOpen(false);
                 }}
-                className={cn("block w-full px-3 py-2.5 text-left text-sm active:bg-black/5 dark:active:bg-white/10", value === f && "font-semibold text-blue-600 dark:text-blue-400")}
+                className={cn(
+                  "flex w-full items-center gap-2 px-3 py-2.5 text-left text-sm active:bg-black/5 dark:active:bg-white/10",
+                  o.divider && "border-t border-black/10 dark:border-white/10",
+                  value === o.value && "font-semibold text-blue-600 dark:text-blue-400"
+                )}
               >
-                {FILTER_LABEL[f]}
+                {o.color && <span className="h-2.5 w-2.5 shrink-0 rounded-sm" style={{ background: o.color }} />}
+                {o.label}
               </button>
             ))}
           </div>
@@ -451,6 +604,7 @@ function DayColumn({
   onOpen,
   onEmptyTap,
   compact = false,
+  showCanceled = false,
 }: {
   date: string;
   items: SurveyListItem[];
@@ -458,6 +612,7 @@ function DayColumn({
   onOpen: (id: string) => void;
   onEmptyTap: (time: string) => void;
   compact?: boolean;
+  showCanceled?: boolean;
 }) {
   const hours = Array.from({ length: DAY_END - DAY_START }, (_, i) => DAY_START + i);
   const dayStartMs = laToUtc(date, minutesToTime(DAY_START * 60)).getTime();
@@ -469,8 +624,8 @@ function DayColumn({
       const e = b.end_time ? timeToMinutes(b.end_time) : DAY_END * 60;
       return { top: ((s - DAY_START * 60) / 60) * HOUR_PX, height: ((e - s) / 60) * HOUR_PX, label: b.start_time ? "Blocked" : "Blocked all day" };
     });
-  const visible = items.filter((i) => i.survey.status !== "canceled");
-  const canceled = items.filter((i) => i.survey.status === "canceled");
+  const visible = showCanceled ? items : items.filter((i) => i.survey.status !== "canceled");
+  const canceled = showCanceled ? [] : items.filter((i) => i.survey.status === "canceled");
 
   return (
     <div className={cn("relative rounded-xl border border-black/10 dark:border-white/10", compact ? "overflow-hidden" : "")} style={{ height: hours.length * HOUR_PX }}>
@@ -584,22 +739,25 @@ function SurveyList({
   );
 }
 
-// Every upcoming survey (canceled ones left out), grouped by day.
+// Every upcoming survey (canceled ones left out), grouped by day. With a
+// status picked: every survey with that status, 180 days back and forward.
 function UpcomingList({
   items,
   loading,
   today,
   onOpen,
+  status,
 }: {
   items: SurveyListItem[];
   loading: boolean;
   today: string;
   onOpen: (id: string) => void;
+  status: SurveyStatus | null;
 }) {
-  // The server already limits this to today onward.
-  const live = items.filter((i) => i.survey.status !== "canceled");
+  const live = status ? items : items.filter((i) => i.survey.status !== "canceled");
   if (loading && live.length === 0) return <p className="py-2 text-sm text-black/50 dark:text-white/50">Loading…</p>;
-  if (live.length === 0) return <p className="py-2 text-sm text-black/40 dark:text-white/40">No upcoming surveys.</p>;
+  if (live.length === 0)
+    return <p className="py-2 text-sm text-black/40 dark:text-white/40">{status ? `No ${STATUS_LABEL[status]} surveys.` : "No upcoming surveys."}</p>;
   const days: [string, SurveyListItem[]][] = [];
   for (const i of live) {
     const d = laDate(new Date(i.survey.scheduled_start));
@@ -610,7 +768,9 @@ function UpcomingList({
   return (
     <div className="space-y-3 pb-2">
       <p className="text-xs text-black/50 dark:text-white/50">
-        {live.length} upcoming survey{live.length === 1 ? "" : "s"} (next {LIST_DAYS} days)
+        {status
+          ? `${live.length} ${STATUS_LABEL[status]} survey${live.length === 1 ? "" : "s"} (past and next ${LIST_DAYS} days)`
+          : `${live.length} upcoming survey${live.length === 1 ? "" : "s"} (next ${LIST_DAYS} days)`}
       </p>
       {days.map(([d, list]) => (
         <section key={d}>
@@ -635,11 +795,13 @@ function MonthGrid({
   anchor,
   today,
   byDate,
+  showCanceled,
   onPick,
 }: {
   anchor: string;
   today: string;
   byDate: Map<string, SurveyListItem[]>;
+  showCanceled: boolean;
   onPick: (d: string) => void;
 }) {
   const start = monthGridStart(anchor);
@@ -652,7 +814,7 @@ function MonthGrid({
         </div>
       ))}
       {Array.from({ length: 42 }, (_, i) => addDays(start, i)).map((d) => {
-        const list = (byDate.get(d) ?? []).filter((x) => x.survey.status !== "canceled");
+        const list = (byDate.get(d) ?? []).filter((x) => showCanceled || x.survey.status !== "canceled");
         return (
           <button
             key={d}

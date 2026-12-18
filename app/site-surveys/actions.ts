@@ -664,6 +664,18 @@ export async function listSurveys(input: {
   const { data } = await q;
   const surveys = (data ?? []) as SiteSurvey[];
 
+  const { items, settings, availability, tech } = await enrich(ctx, surveys);
+  return {
+    items,
+    blocks: canManage(ctx.kind) && settings.availability_mode === "weekly" ? (availability?.blocks ?? []) : [],
+    viewer: ctx.kind,
+    technicianId: tech?.id ?? null,
+    mode: settings.availability_mode,
+  };
+}
+
+// Closer names, conflict flags and the email indicator for a list of surveys.
+async function enrich(ctx: Ctx, surveys: SiteSurvey[]) {
   const settings = await loadSettings(ctx.admin);
   const tech = await getTechnician(ctx.admin);
   const availability = tech ? await loadAvailabilityData(ctx.admin, tech.id) : null;
@@ -701,18 +713,117 @@ export async function listSurveys(input: {
     }
   }
 
-  return {
-    items: surveys.map((s) => ({
-      survey: s,
-      closerName: s.appointment_id ? (closerByAppt.get(s.appointment_id) ?? null) : null,
-      conflict: availability ? isConflict(s, settings, availability) : false,
-      email: emailBySurvey.get(s.id) ?? "none",
-    })),
-    blocks: canManage(ctx.kind) && settings.availability_mode === "weekly" ? (availability?.blocks ?? []) : [],
-    viewer: ctx.kind,
-    technicianId: tech?.id ?? null,
-    mode: settings.availability_mode,
-  };
+  const items: SurveyListItem[] = surveys.map((s) => ({
+    survey: s,
+    closerName: s.appointment_id ? (closerByAppt.get(s.appointment_id) ?? null) : null,
+    conflict: availability ? isConflict(s, settings, availability) : false,
+    email: emailBySurvey.get(s.id) ?? "none",
+  }));
+  return { items, settings, availability, tech };
+}
+
+// Search every survey (any date) by customer, address, phone, email or
+// closer name. Tech and admins only.
+export async function searchSurveys(query: string): Promise<SurveyListItem[]> {
+  const ctx = await context();
+  if (!ctx || !canManage(ctx.kind)) return [];
+  // Characters that would break PostgREST's or() syntax are dropped.
+  const term = query.replace(/[%,()"\\*]/g, " ").replace(/\s+/g, " ").trim();
+  if (term.length < 2) return [];
+  const like = `"%${term}%"`;
+  const ors = ["customer_name", "address_line", "city", "zip", "customer_phone", "customer_email"].map((c) => `${c}.ilike.${like}`);
+  const digits = term.replace(/\D/g, "");
+  if (digits.length >= 4 && digits.length !== term.length) ors.push(`customer_phone.ilike."%${digits}%"`);
+
+  const { data: profs } = await ctx.admin.from("profiles").select("id").ilike("full_name", `%${term}%`).limit(50);
+  if (profs?.length) {
+    const { data: aa } = await ctx.admin
+      .from("appointment_assignments")
+      .select("appointment_id")
+      .eq("role", "closer")
+      .in("user_id", profs.map((p) => p.id))
+      .limit(300);
+    const ids = [...new Set((aa ?? []).map((r) => r.appointment_id as string))];
+    if (ids.length) ors.push(`appointment_id.in.(${ids.join(",")})`);
+  }
+
+  const { data } = await ctx.supabase
+    .from("site_surveys")
+    .select(SURVEY_COLUMNS)
+    .or(ors.join(","))
+    .order("scheduled_start", { ascending: false })
+    .limit(100);
+  return (await enrich(ctx, (data ?? []) as SiteSurvey[])).items;
+}
+
+export type ReadyAppointment = {
+  appointment_id: string;
+  customer_name: string;
+  address: string;
+  email: string | null;
+  closer_name: string | null;
+  signed_at: string | null;
+};
+
+// Appointments with an HIC signed in the last 60 days and no live survey
+// (one whose survey was canceled counts as ready again). Leaves out
+// appointments set to Cancelled. Tech and admins only.
+export async function listReadyAppointments(): Promise<ReadyAppointment[]> {
+  const ctx = await context();
+  if (!ctx || !canManage(ctx.kind)) return [];
+  const since = new Date(Date.now() - 60 * 86400000).toISOString();
+  const { data: hics } = await ctx.admin
+    .from("hics")
+    .select("appointment_id, customer_name, customer_email, install_address_line, install_city, install_state, install_zip, completed_at, corrected_into_hic_id")
+    .eq("status", "signed")
+    .is("archived_at", null)
+    .not("appointment_id", "is", null)
+    .gte("completed_at", since)
+    .order("completed_at", { ascending: false });
+  // Newest signed HIC per appointment, preferring one that wasn't corrected.
+  const byAppt = new Map<string, NonNullable<typeof hics>[number]>();
+  for (const h of hics ?? []) {
+    const cur = byAppt.get(h.appointment_id as string);
+    if (!cur || (cur.corrected_into_hic_id && !h.corrected_into_hic_id)) byAppt.set(h.appointment_id as string, h);
+  }
+  const ids = [...byAppt.keys()];
+  if (!ids.length) return [];
+
+  const [{ data: live }, { data: appts }, { data: closers }] = await Promise.all([
+    ctx.admin.from("site_surveys").select("appointment_id").in("appointment_id", ids).neq("status", "canceled"),
+    ctx.admin.from("appointments").select("id, status:appointment_statuses(name)").in("id", ids),
+    ctx.admin
+      .from("appointment_assignments")
+      .select("appointment_id, profile:profiles!user_id(full_name)")
+      .in("appointment_id", ids)
+      .eq("role", "closer"),
+  ]);
+  const taken = new Set((live ?? []).map((r) => r.appointment_id as string));
+  const canceled = new Set(
+    ((appts ?? []) as unknown as { id: string; status: { name: string } | null }[])
+      .filter((a) => ["cancelled", "canceled"].includes((a.status?.name ?? "").toLowerCase()))
+      .map((a) => a.id)
+  );
+  const existing = new Set((appts ?? []).map((a) => a.id as string));
+  const closerBy = new Map<string, string>();
+  for (const r of (closers ?? []) as unknown as { appointment_id: string; profile: { full_name: string } | null }[]) {
+    const prev = closerBy.get(r.appointment_id);
+    closerBy.set(r.appointment_id, [prev, r.profile?.full_name].filter(Boolean).join(", "));
+  }
+
+  return ids
+    .filter((id) => existing.has(id) && !taken.has(id) && !canceled.has(id))
+    .map((id) => {
+      const h = byAppt.get(id)!;
+      return {
+        appointment_id: id,
+        customer_name: h.customer_name ?? "Customer",
+        address: [h.install_address_line, [h.install_city, h.install_state].filter(Boolean).join(", "), h.install_zip].filter(Boolean).join(" "),
+        email: h.customer_email ?? null,
+        closer_name: closerBy.get(id) ?? null,
+        signed_at: h.completed_at ?? null,
+      };
+    });
 }
 
 // ── address matching & linking ─────────────────────────────────────────

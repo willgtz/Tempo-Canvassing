@@ -13,12 +13,15 @@ export function Sheet({
   onClose,
   children,
   wide = false,
+  tall = false,
   z = 60,
 }: {
   title: React.ReactNode;
   onClose: () => void;
   children: React.ReactNode;
   wide?: boolean;
+  // Phones: open nearly full height (for sheets with long lists).
+  tall?: boolean;
   z?: 60 | 70 | 80;
 }) {
   const visible = useSlideIn();
@@ -38,7 +41,8 @@ export function Sheet({
       <div
         style={{ zIndex: z }}
         className={cn(
-          "fixed inset-x-0 bottom-0 flex max-h-[90dvh] w-full flex-col overflow-hidden rounded-t-2xl border-t border-black/10 bg-white shadow-xl transition-all duration-200 ease-out dark:border-white/10 dark:bg-neutral-950 sm:inset-x-auto sm:bottom-auto sm:left-1/2 sm:top-1/2 sm:w-full sm:-translate-x-1/2 sm:rounded-xl sm:border",
+          "fixed inset-x-0 bottom-0 flex w-full flex-col overflow-hidden rounded-t-2xl border-t border-black/10 bg-white shadow-xl transition-all duration-200 ease-out dark:border-white/10 dark:bg-neutral-950 sm:inset-x-auto sm:bottom-auto sm:left-1/2 sm:top-1/2 sm:w-full sm:-translate-x-1/2 sm:rounded-xl sm:border",
+          tall ? "h-[94dvh] sm:h-auto sm:max-h-[90dvh]" : "max-h-[90dvh]",
           wide ? "sm:max-w-2xl" : "sm:max-w-lg",
           visible
             ? "translate-y-0 opacity-100 sm:-translate-y-1/2"
