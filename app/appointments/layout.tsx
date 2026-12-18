@@ -53,6 +53,14 @@ export default async function AppointmentsLayout({
           <SignOutButton />
         </div>
       </nav>
+      {/* Phone header, same as the site survey pages. */}
+      <div className="flex items-center justify-between gap-3 border-b border-black/10 px-3 py-1.5 md:hidden dark:border-white/10">
+        <span className="text-sm font-medium">Appointments</span>
+        <div className="flex items-center gap-3">
+          <NotificationsBell userId={session.userId} />
+          <SignOutButton />
+        </div>
+      </div>
       {/* flex-1 + min-h-0 (not h-full) so this genuinely participates in
           the flex-grow chain above instead of relying on percentage
           height, which doesn't reliably resolve against a flex-item

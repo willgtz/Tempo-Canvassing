@@ -15,7 +15,8 @@ export function AppointmentsSubnav() {
   const pathname = usePathname();
 
   return (
-    <nav className="flex gap-4 border-b border-black/10 px-6 py-2 text-sm dark:border-white/10">
+    // One swipeable line on phones so it never wraps or pushes the calendar down.
+    <nav className="flex gap-4 overflow-x-auto whitespace-nowrap border-b border-black/10 px-3 py-1.5 text-xs [scrollbar-width:none] md:px-6 md:py-2 md:text-sm dark:border-white/10">
       {TABS.map((tab) => {
         const active = pathname === tab.href;
         return (

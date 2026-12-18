@@ -1,7 +1,9 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { useMemo, useState, useTransition } from "react";
+import { useRouter } from "next/navigation";
 import { AppointmentsCalendar } from "@/app/admin/appointments/appointments-calendar";
+import { AppointmentFilterSheet, useAppointmentFilters } from "@/app/admin/appointments/appointment-filters";
 import { AppointmentsList } from "./appointments-list";
 import { RepAppointmentDetail } from "./rep-appointment-detail";
 import { AddMyManualAppointmentModal } from "./add-my-manual-appointment-modal";
@@ -46,66 +48,66 @@ export function AppointmentsClient({
   const [notes, setNotes] = useState(initialNotes);
   const [hics, setHics] = useState(initialHics);
   const [selectedId, setSelectedId] = useState<string | null>(null);
-  const [viewMode, setViewMode] = useState<"calendar" | "list">("calendar");
   const [showAddAppointment, setShowAddAppointment] = useState(false);
+  const [showFilters, setShowFilters] = useState(false);
+  const router = useRouter();
+  const [isRefreshing, startRefresh] = useTransition();
 
   const leadById = useMemo(() => new Map(leadsState.map((l) => [l.id, l])), [leadsState]);
+  // Same search and filters as the admin page (no CSV export here).
+  const f = useAppointmentFilters(appointmentsState, assignments, leadById);
   const selected = appointmentsState.find((a) => a.id === selectedId) ?? null;
 
   return (
-    <div className={cn("duo-compact-page mx-auto flex min-h-0 w-full max-w-5xl flex-1 flex-col gap-4 overflow-hidden p-4 md:gap-6 md:p-6", selected && "duo-side-content")}>
-      <div className="flex shrink-0 items-center justify-between gap-4">
-        <h1 className="text-xl font-semibold">Appointments</h1>
-        <div className="flex shrink-0 items-center gap-2">
-          <button
-            onClick={() => setShowAddAppointment(true)}
-            className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full border border-black/15 active:bg-black/10 dark:border-white/20 dark:active:bg-white/20"
-            aria-label="New appointment"
-            title="New appointment"
-          >
-            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={1.8} className="h-4.5 w-4.5">
-              <path strokeLinecap="round" strokeLinejoin="round" d="M12 5v14M5 12h14" />
-            </svg>
-          </button>
-          <div className="flex shrink-0 overflow-hidden rounded-full border border-black/15 dark:border-white/20">
-            {(["calendar", "list"] as const).map((mode) => (
-              <button
-                key={mode}
-                onClick={() => setViewMode(mode)}
-                className={cn(
-                  "px-3 py-1 text-sm font-medium capitalize transition-colors",
-                  viewMode === mode ? "bg-blue-600 text-white dark:bg-blue-500" : "hover:bg-black/5 dark:hover:bg-white/10"
-                )}
-              >
-                {mode}
-              </button>
-            ))}
-          </div>
-        </div>
-      </div>
-
+    // Same layout as the site survey calendar: one compact toolbar row
+    // (inside AppointmentsCalendar), then the calendar fills the rest.
+    <div
+      className={cn(
+        "duo-compact-page mx-auto flex min-h-0 w-full max-w-6xl flex-1 flex-col overflow-hidden px-2 pb-1 pt-2 sm:px-3 md:px-6 md:pb-3 md:pt-3",
+        selected && "duo-side-content"
+      )}
+    >
       {appointmentsState.length === 0 ? (
-        <p className="text-sm italic text-black/50 dark:text-white/50">
-          No appointments assigned to you yet.
-        </p>
-      ) : viewMode === "calendar" ? (
+        <div className="space-y-3">
+          <p className="text-sm italic text-black/50 dark:text-white/50">No appointments assigned to you yet.</p>
+          <button
+            type="button"
+            onClick={() => setShowAddAppointment(true)}
+            className="h-8 rounded-full bg-blue-600 px-3.5 text-xs font-semibold text-white active:bg-blue-700"
+          >
+            + New Appointment
+          </button>
+        </div>
+      ) : (
         <AppointmentsCalendar
-          className="min-h-0 flex-1"
-          appointments={appointmentsState}
+          appointments={f.visible}
           statuses={statuses}
           leadById={leadById}
           assignments={assignments}
           onSelect={setSelectedId}
+          filterCount={f.activeFilterCount}
+          onOpenFilters={() => setShowFilters(true)}
+          searchText={f.searchText}
+          onSearchChange={f.setSearchText}
+          onAdd={() => setShowAddAppointment(true)}
+          listContent={
+            f.visible.length === 0 ? (
+              <p className="py-2 text-sm italic text-black/50 dark:text-white/50">No appointments match your search/filters.</p>
+            ) : (
+              <AppointmentsList appointments={f.visible} statuses={statuses} leadById={leadById} onSelect={setSelectedId} />
+            )
+          }
         />
-      ) : (
-        <div className="min-h-0 flex-1 overflow-y-auto">
-          <AppointmentsList
-            appointments={appointmentsState}
-            statuses={statuses}
-            leadById={leadById}
-            onSelect={setSelectedId}
-          />
-        </div>
+      )}
+
+      {showFilters && (
+        <AppointmentFilterSheet
+          f={f}
+          statuses={statuses}
+          onClose={() => setShowFilters(false)}
+          onRefresh={() => startRefresh(() => router.refresh())}
+          isRefreshing={isRefreshing}
+        />
       )}
 
       {selected && (
