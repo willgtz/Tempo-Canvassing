@@ -32,6 +32,8 @@ Then click through on the preview link.
 - As the **opener** on that appointment (not the closer), the Site Survey section doesn't show at all.
 
 ## 3. Rep visibility
+- The rep's **Surveys** tab is the calendar, read-only: no **+**, no Unlinked/Needs review filters, tapping an empty hour does nothing.
+- Opening their survey shows **Reschedule** but no **Cancel survey**.
 - A different rep's **Surveys** tab doesn't list the survey above.
 - Reassign the closer on that appointment (as admin). The new closer now sees the survey, and the old one doesn't.
 

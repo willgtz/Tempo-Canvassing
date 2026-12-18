@@ -56,11 +56,17 @@ function rangeFor(view: View, anchor: string, today: string, status: SurveyStatu
   return { from: s, to: addDays(s, 42) };
 }
 
-// Company calendar for admins and the tech: day (the default), week and
-// month, color-coded by status.
+// The survey calendar: day (as a list or timeline), week, month and all
+// upcoming, color-coded by status. Admins and the tech manage it; reps get
+// it read-only with just their own surveys.
 export function SurveyCalendar({ viewer, initialSurveyId, today }: { viewer: SurveyViewerKind; initialSurveyId: string | null; today: string }) {
   const router = useRouter();
-  const [view, setView] = useState<View>("list");
+  // Opens on today's surveys as a list; the hour grid is one tap away.
+  const [view, setView] = useState<View>("day");
+  const [dayMode, setDayMode] = useState<"list" | "timeline">("list");
+  // Reps see only surveys they close (RLS) and can't add, block or filter
+  // by Unlinked / Needs review. Rescheduling happens in the detail sheet.
+  const readOnly = viewer === "rep";
   const [anchor, setAnchor] = useState(today);
   const [filter, setFilter] = useState<Filter>("all");
   const [status, setStatus] = useState<SurveyStatus | null>(null);
@@ -132,9 +138,9 @@ export function SurveyCalendar({ viewer, initialSurveyId, today }: { viewer: Sur
   useEffect(() => {
     const key = `${view}|${anchor}|${filter}|${status}`;
     const el = scrollRef.current;
-    if (!el || loadedKey !== key || scrolledFor.current === key) return;
-    scrolledFor.current = key;
-    if (filter !== "all" || view === "month" || view === "list") {
+    if (!el || loadedKey !== key || scrolledFor.current === `${key}|${dayMode}`) return;
+    scrolledFor.current = `${key}|${dayMode}`;
+    if (filter !== "all" || view === "month" || view === "list" || (view === "day" && dayMode === "list")) {
       el.scrollTop = 0;
       return;
     }
@@ -151,9 +157,9 @@ export function SurveyCalendar({ viewer, initialSurveyId, today }: { viewer: Sur
     // Set now and again after layout settles (Safari can drop the first one).
     el.scrollTop = top;
     requestAnimationFrame(() => {
-      if (scrolledFor.current === key && el.scrollTop === 0) el.scrollTop = top;
+      if (scrolledFor.current === `${key}|${dayMode}` && el.scrollTop === 0) el.scrollTop = top;
     });
-  }, [loadedKey, shown, showCanceled, view, anchor, filter, status]);
+  }, [loadedKey, shown, showCanceled, view, anchor, filter, status, dayMode]);
 
   const step = (dir: -1 | 1) => {
     if (view === "day") setAnchor(addDays(anchor, dir));
@@ -256,14 +262,36 @@ export function SurveyCalendar({ viewer, initialSurveyId, today }: { viewer: Sur
             </button>
           ))}
         </div>
+        {view === "day" && filter === "all" && (
+          <div className="hidden shrink-0 rounded-full border border-black/15 p-0.5 sm:inline-flex dark:border-white/20">
+            {(["list", "timeline"] as const).map((m) => (
+              <button
+                key={m}
+                type="button"
+                onClick={() => setDayMode(m)}
+                aria-label={m === "list" ? "Day as a list" : "Day as a timeline"}
+                title={m === "list" ? "List" : "Timeline"}
+                className={cn(
+                  "flex h-7 w-8 items-center justify-center rounded-full",
+                  dayMode === m ? "bg-black text-white dark:bg-white dark:text-black" : "text-black/60 dark:text-white/60"
+                )}
+              >
+                {m === "list" ? <ListIcon /> : <ClockIcon />}
+              </button>
+            ))}
+          </div>
+        )}
         <div className="sm:hidden">
           <Menu
-            label={<span className="capitalize">{filter === "all" ? view : "View"}</span>}
+            label={<span className="capitalize">{filter !== "all" ? "View" : view === "list" ? "All" : view}</span>}
             active={false}
-            value={filter === "all" ? view : null}
-            options={VIEWS.map((v) => ({ value: v, label: v[0].toUpperCase() + v.slice(1) }))}
+            value={filter !== "all" ? null : view === "day" ? `day-${dayMode}` : view}
+            options={PHONE_VIEW_OPTIONS}
             onChange={(v) => {
-              setView(v as View);
+              if (v === "day-list" || v === "day-timeline") {
+                setView("day");
+                setDayMode(v === "day-list" ? "list" : "timeline");
+              } else setView(v as View);
               setFilter("all");
             }}
           />
@@ -277,7 +305,7 @@ export function SurveyCalendar({ viewer, initialSurveyId, today }: { viewer: Sur
           }
           active={(status ?? filter) !== "all"}
           value={status ?? filter}
-          options={MENU_OPTIONS}
+          options={readOnly ? MENU_OPTIONS.filter((o) => o.value !== "unlinked" && o.value !== "review") : MENU_OPTIONS}
           onChange={(v) => {
             const m = v as MenuValue;
             if (m === "all" || m === "unlinked" || m === "review") {
@@ -297,6 +325,7 @@ export function SurveyCalendar({ viewer, initialSurveyId, today }: { viewer: Sur
         >
           <SearchIcon />
         </button>
+        {!readOnly && (
         <button
           type="button"
           onClick={() => setCreating(true)}
@@ -305,6 +334,7 @@ export function SurveyCalendar({ viewer, initialSurveyId, today }: { viewer: Sur
         >
           +<span className="hidden sm:inline">&nbsp;New Survey</span>
         </button>
+        )}
       </div>
       )}
 
@@ -330,13 +360,16 @@ export function SurveyCalendar({ viewer, initialSurveyId, today }: { viewer: Sur
       ) : (
         <>
           <div ref={scrollRef} className="min-h-0 flex-1 overflow-y-auto overscroll-contain">
-            {view === "day" && (
+            {view === "day" && dayMode === "list" && (
+              <DayList items={byDate.get(anchor) ?? []} loading={loading} showCanceled={showCanceled} onOpen={setOpenId} />
+            )}
+            {view === "day" && dayMode === "timeline" && (
               <DayColumn
                 date={anchor}
                 items={byDate.get(anchor) ?? []}
                 blocks={blocks}
                 onOpen={setOpenId}
-                onEmptyTap={(time) => setSlotMenu({ date: anchor, time })}
+                onEmptyTap={readOnly ? undefined : (time) => setSlotMenu({ date: anchor, time })}
                 showCanceled={showCanceled}
               />
             )}
@@ -368,7 +401,7 @@ export function SurveyCalendar({ viewer, initialSurveyId, today }: { viewer: Sur
                         items={byDate.get(d) ?? []}
                         blocks={blocks}
                         onOpen={setOpenId}
-                        onEmptyTap={(time) => setSlotMenu({ date: d, time })}
+                        onEmptyTap={readOnly ? undefined : (time) => setSlotMenu({ date: d, time })}
                         showCanceled={showCanceled}
                         compact
                       />
@@ -469,6 +502,63 @@ export function SurveyCalendar({ viewer, initialSurveyId, today }: { viewer: Sur
 }
 
 const VIEWS = ["day", "week", "month", "list"] as const;
+
+const PHONE_VIEW_OPTIONS = [
+  { value: "day-list", label: "Day · list" },
+  { value: "day-timeline", label: "Day · timeline" },
+  { value: "week", label: "Week" },
+  { value: "month", label: "Month" },
+  { value: "list", label: "All upcoming" },
+];
+
+function ListIcon() {
+  return (
+    <svg viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeWidth={2} strokeLinecap="round" className="h-4 w-4" aria-hidden>
+      <path d="M7 5h10M7 10h10M7 15h10M3 5h.01M3 10h.01M3 15h.01" />
+    </svg>
+  );
+}
+
+function ClockIcon() {
+  return (
+    <svg viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeWidth={2} strokeLinecap="round" className="h-4 w-4" aria-hidden>
+      <circle cx="10" cy="10" r="7" />
+      <path d="M10 6v4l2.5 2" />
+    </svg>
+  );
+}
+
+// One day's surveys as a list, in time order.
+function DayList({
+  items,
+  loading,
+  showCanceled,
+  onOpen,
+}: {
+  items: SurveyListItem[];
+  loading: boolean;
+  showCanceled: boolean;
+  onOpen: (id: string) => void;
+}) {
+  const list = showCanceled ? items : items.filter((i) => i.survey.status !== "canceled");
+  const canceled = showCanceled ? [] : items.filter((i) => i.survey.status === "canceled");
+  if (loading && list.length === 0) return <p className="py-2 text-sm text-black/50 dark:text-white/50">Loading…</p>;
+  return (
+    <div className="space-y-2 pb-2">
+      {list.length > 0 && (
+        <p className="text-xs text-black/50 dark:text-white/50">
+          {list.length} survey{list.length === 1 ? "" : "s"}
+        </p>
+      )}
+      <SurveyList items={list} loading={false} onOpen={onOpen} empty="No surveys this day." />
+      {canceled.length > 0 && (
+        <p className="text-xs text-black/40 dark:text-white/40">
+          {canceled.length} canceled: {canceled.map((c) => c.survey.customer_name ?? "Customer").join(", ")}
+        </p>
+      )}
+    </div>
+  );
+}
 
 const MENU_LABEL: Record<MenuValue, string> = { all: "All", unlinked: "Unlinked", review: "Needs review", ...STATUS_LABEL };
 const MENU_OPTIONS: { value: MenuValue; label: string; color?: string; divider?: boolean }[] = [
@@ -610,7 +700,7 @@ function DayColumn({
   items: SurveyListItem[];
   blocks: AvailabilityBlock[];
   onOpen: (id: string) => void;
-  onEmptyTap: (time: string) => void;
+  onEmptyTap?: (time: string) => void;
   compact?: boolean;
   showCanceled?: boolean;
 }) {
@@ -633,8 +723,9 @@ function DayColumn({
         <button
           key={h}
           type="button"
-          onClick={() => onEmptyTap(minutesToTime(h * 60))}
-          className="absolute inset-x-0 border-t border-black/5 text-left hover:bg-black/[0.02] dark:border-white/5 dark:hover:bg-white/[0.03]"
+          onClick={() => onEmptyTap?.(minutesToTime(h * 60))}
+          disabled={!onEmptyTap}
+          className="absolute inset-x-0 border-t border-black/5 text-left enabled:hover:bg-black/[0.02] dark:border-white/5 dark:enabled:hover:bg-white/[0.03]"
           style={{ top: i * HOUR_PX, height: HOUR_PX }}
           aria-label={`${h}:00`}
         >

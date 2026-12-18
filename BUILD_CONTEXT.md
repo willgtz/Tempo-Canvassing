@@ -12,6 +12,10 @@ Closers, admins and a site survey technician share one survey schedule.
 - **Closer (rep or team lead):** sees surveys on appointments where they're the
   *closer*. Openers don't see them. If the closer is reassigned, visibility
   follows automatically, since it's checked live against `appointment_assignments`.
+  They get the survey calendar read-only (only their surveys, no + New, no
+  blocking, no Unlinked/Needs review). They can book from the appointment and
+  **reschedule** (same rules as booking), but **only the tech or an admin can
+  cancel** (`cancelSurvey` and `canCancel` check this).
 - **Admin / super admin:** sees every survey and the full calendar. Manages
   settings and any tech's availability.
 - **Site survey tech** (`user_role` = `site_survey_tech`): sees every survey and
@@ -76,6 +80,12 @@ Closers, admins and a site survey technician share one survey schedule.
 - **Preview deployments** (`VERCEL_ENV !== "production"`) send everything to
   `site_survey_settings.preview_test_email`, or skip when it's empty.
 - Customer emails never include notes.
+
+**Calendar views:** Day (list by default, or the hour timeline), Week, Month,
+and List (all upcoming). One status at a time can be filtered, and search covers
+every survey. The New Survey sheet lists "ready to schedule" appointments: a
+signed HIC on or after `READY_SINCE_DATE` (2026-12-18, launch; older deals were
+already surveyed) and no live survey.
 
 **Other**
 - Photos are stored in the private `site-survey-photos` bucket, shown through

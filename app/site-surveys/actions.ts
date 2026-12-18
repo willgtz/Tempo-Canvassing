@@ -215,7 +215,8 @@ async function buildDetail(ctx: Ctx, surveyId: string): Promise<SurveyDetail | n
     overlaps: busy.length > 0,
     viewer: ctx.kind,
     canReschedule: open && (canManage(ctx.kind) || isOwnCloser),
-    canCancel: open && (canManage(ctx.kind) || isOwnCloser),
+    // Closers can reschedule their own survey but never cancel it.
+    canCancel: open && canManage(ctx.kind),
     canManage: canManage(ctx.kind),
   };
 }
@@ -533,6 +534,7 @@ export async function rescheduleSurvey(input: {
 export async function cancelSurvey(surveyId: string, reason: string): Promise<{ ok: true } | { ok: false; error: string }> {
   const ctx = await context();
   if (!ctx) return { ok: false, error: "Not signed in." };
+  if (!canManage(ctx.kind)) return { ok: false, error: "Only the tech or an admin can cancel a survey." };
   const survey = await visibleSurvey(ctx, surveyId);
   if (!survey) return { ok: false, error: "Survey not found." };
   if (!RESCHEDULABLE.includes(survey.status)) return { ok: false, error: "This survey can't be canceled." };
@@ -723,10 +725,11 @@ async function enrich(ctx: Ctx, surveys: SiteSurvey[]) {
 }
 
 // Search every survey (any date) by customer, address, phone, email or
-// closer name. Tech and admins only.
+// closer name. Reps get only their own surveys: the final query runs
+// through RLS.
 export async function searchSurveys(query: string): Promise<SurveyListItem[]> {
   const ctx = await context();
-  if (!ctx || !canManage(ctx.kind)) return [];
+  if (!ctx) return [];
   // Characters that would break PostgREST's or() syntax are dropped.
   const term = query.replace(/[%,()"\\*]/g, " ").replace(/\s+/g, " ").trim();
   if (term.length < 2) return [];
