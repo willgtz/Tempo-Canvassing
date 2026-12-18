@@ -23,6 +23,7 @@ export default async function SiteSurveysLayout({ children }: { children: React.
       ? [
           { href: "/admin/dashboard", label: "Dashboard" },
           { href: "/admin/appointments", label: "Appointments" },
+          { href: "/admin/hics", label: "HICs" },
           { href: "/site-surveys", label: "Site Surveys" },
           { href: "/site-surveys/availability", label: "Tech Availability" },
           { href: "/site-surveys/settings", label: "Survey Settings" },

@@ -32,6 +32,13 @@ function monthGridStart(date: string): string {
   return weekStart(`${date.slice(0, 7)}-01`);
 }
 
+// "Dec 13 – 19", or "Dec 27 – Jan 2" across months.
+function shortWeek(start: string): string {
+  const md = (d: string) => new Intl.DateTimeFormat("en-US", { month: "short", day: "numeric", timeZone: "UTC" }).format(new Date(`${d}T12:00:00Z`));
+  const end = addDays(start, 6);
+  return `${md(start)} – ${start.slice(0, 7) === end.slice(0, 7) ? Number(end.slice(8)) : md(end)}`;
+}
+
 function rangeFor(view: View, anchor: string): { from: string; to: string } {
   if (view === "day") return { from: anchor, to: addDays(anchor, 1) };
   if (view === "week") {
@@ -134,60 +141,74 @@ export function SurveyCalendar({ viewer, initialSurveyId, today }: { viewer: Sur
         ? `${formatDateOnly(weekStart(anchor))} – ${formatDateOnly(addDays(weekStart(anchor), 6))}`
         : new Intl.DateTimeFormat("en-US", { month: "long", year: "numeric", timeZone: "UTC" }).format(new Date(`${anchor.slice(0, 7)}-15T12:00:00Z`));
 
-  const NAV_BTN = "flex h-8 w-8 items-center justify-center rounded-full text-lg leading-none hover:bg-black/5 active:bg-black/10 dark:hover:bg-white/10";
+  const shortTitle =
+    view === "day"
+      ? new Intl.DateTimeFormat("en-US", { weekday: "short", month: "short", day: "numeric", timeZone: "UTC" }).format(new Date(`${anchor}T12:00:00Z`))
+      : view === "week"
+        ? shortWeek(weekStart(anchor))
+        : new Intl.DateTimeFormat("en-US", { month: "short", year: "numeric", timeZone: "UTC" }).format(new Date(`${anchor.slice(0, 7)}-15T12:00:00Z`));
+
+  const NAV_BTN = "flex h-8 w-7 shrink-0 items-center justify-center rounded-full text-lg leading-none hover:bg-black/5 active:bg-black/10 dark:hover:bg-white/10";
 
   return (
     <div className="mx-auto flex min-h-0 w-full max-w-6xl flex-1 flex-col gap-1.5 px-2 pb-1 pt-2 sm:px-3 md:gap-2 md:px-6 md:pb-3 md:pt-3">
-      {/* One compact toolbar. Wide screens: view + filter, date, New Survey
-          in one row. Phones (portrait): view + filter with New on the right,
-          then the date navigation on its own full-width row. */}
-      <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
-        <div className="order-1 flex items-center gap-1.5">
-          <div className="inline-flex rounded-full border border-black/15 p-0.5 dark:border-white/20">
-            {(["day", "week", "month"] as const).map((v) => (
-              <button
-                key={v}
-                type="button"
-                onClick={() => {
-                  setView(v);
-                  setFilter("all");
-                }}
-                className={cn(
-                  "h-7 rounded-full px-2.5 text-xs font-medium capitalize",
-                  view === v && filter === "all" ? "bg-black text-white dark:bg-white dark:text-black" : "text-black/70 dark:text-white/70"
-                )}
-              >
-                {v}
-              </button>
-            ))}
-          </div>
-          <FilterMenu value={filter} onChange={setFilter} />
-        </div>
-        <div className="order-3 flex w-full min-w-0 items-center gap-0.5 sm:order-2 sm:w-auto">
+      {/* One row at every width. On phones the labels shorten (Thu, Dec 17 ·
+          Wk · Mo · +) so everything fits; Today shows there only when you've
+          moved off today. */}
+      <div className="flex items-center gap-1.5 sm:gap-2">
+        <div className="flex min-w-0 flex-1 items-center gap-0.5">
           {filter === "all" ? (
             <>
               <button type="button" onClick={() => step(-1)} className={NAV_BTN} aria-label="Previous">
                 ‹
               </button>
-              <button type="button" onClick={() => setAnchor(today)} className="h-7 rounded-full border border-black/15 px-2.5 text-xs font-medium dark:border-white/20">
+              <button
+                type="button"
+                onClick={() => setAnchor(today)}
+                className={cn("h-7 shrink-0 rounded-full border border-black/15 px-2.5 text-xs font-medium dark:border-white/20", anchor === today && "hidden sm:block")}
+              >
                 Today
               </button>
               <button type="button" onClick={() => step(1)} className={NAV_BTN} aria-label="Next">
                 ›
               </button>
-              <p className="ml-1 min-w-0 truncate text-sm font-semibold">{title}</p>
+              <p className="ml-0.5 min-w-0 truncate text-sm font-semibold">
+                <span className="sm:hidden">{shortTitle}</span>
+                <span className="hidden sm:inline">{title}</span>
+              </p>
             </>
           ) : (
-            <p className="min-w-0 truncate text-sm font-semibold">{filter === "unlinked" ? "Unlinked surveys" : "Needs review"}</p>
+            <p className="min-w-0 truncate text-sm font-semibold">{filter === "unlinked" ? "Unlinked" : "Needs review"}</p>
           )}
-          {loading && <span className="ml-1 shrink-0 text-[11px] text-black/40 dark:text-white/40">Loading…</span>}
+          {loading && <span className="ml-1 hidden shrink-0 text-[11px] text-black/40 sm:inline dark:text-white/40">Loading…</span>}
         </div>
+        <div className="inline-flex shrink-0 rounded-full border border-black/15 p-0.5 dark:border-white/20">
+          {(["day", "week", "month"] as const).map((v) => (
+            <button
+              key={v}
+              type="button"
+              onClick={() => {
+                setView(v);
+                setFilter("all");
+              }}
+              className={cn(
+                "h-7 rounded-full px-2 text-xs font-medium sm:px-2.5",
+                view === v && filter === "all" ? "bg-black text-white dark:bg-white dark:text-black" : "text-black/70 dark:text-white/70"
+              )}
+            >
+              <span className="sm:hidden">{v === "day" ? "Day" : v === "week" ? "Wk" : "Mo"}</span>
+              <span className="hidden capitalize sm:inline">{v}</span>
+            </button>
+          ))}
+        </div>
+        <FilterMenu value={filter} onChange={setFilter} />
         <button
           type="button"
           onClick={() => setCreating(true)}
-          className="order-2 ml-auto h-8 shrink-0 rounded-full bg-blue-600 px-3.5 text-xs font-semibold text-white active:bg-blue-700 sm:order-3 md:text-sm"
+          aria-label="New survey"
+          className="flex h-8 min-w-8 shrink-0 items-center justify-center rounded-full bg-blue-600 px-2 text-sm font-semibold text-white active:bg-blue-700 sm:px-3.5 sm:text-xs md:text-sm"
         >
-          + New<span className="hidden sm:inline"> Survey</span>
+          +<span className="hidden sm:inline">&nbsp;New Survey</span>
         </button>
       </div>
 
