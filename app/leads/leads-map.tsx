@@ -1021,8 +1021,12 @@ export function LeadsMap({
       )}
       </Map>
 
+      {/* Below md the bottom tab bar is showing, and the map can run past
+          the screen bottom (e.g. the Duo inner screen held upright), so
+          pin this bar to the screen just above the tab bar. On desktop it
+          sits at the bottom of the map. */}
       {isStaging && (
-        <div className="absolute inset-x-0 bottom-20 z-10 flex justify-center gap-2 px-4 sm:bottom-6">
+        <div className="fixed inset-x-0 bottom-[calc(4.75rem+env(safe-area-inset-bottom))] z-30 flex justify-center gap-2 px-4 md:absolute md:bottom-6 md:z-10">
           <div className="flex items-center gap-2 rounded-full border border-black/10 bg-white/95 p-1.5 shadow-lg dark:border-white/10 dark:bg-neutral-950/95">
             <span className="px-2 text-xs text-black/60 dark:text-white/60">
               {fixLocationLead ? "Drag to the correct spot" : "Drag the pin into place"}
