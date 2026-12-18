@@ -1,5 +1,6 @@
 "use client";
 
+import { useState } from "react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { cn } from "./ui/cn";
@@ -65,6 +66,10 @@ const ICONS = {
 // previously only ever pointed at the rep-facing routes.
 export function MobileTabBar({ isAdmin = false, isSiteSurveyTech = false }: { isAdmin?: boolean; isSiteSurveyTech?: boolean }) {
   const pathname = usePathname();
+  // The tapped tab lights up the moment it's touched, not when the next
+  // page has finished loading (which can take a second on cell signal).
+  const [pending, setPending] = useState<{ href: string; from: string } | null>(null);
+  const pendingHref = pending && pending.from === pathname ? pending.href : null;
   // The site survey tech only ever sees the site survey part of the app.
   const TECH_TABS = [
     { href: "/site-surveys", label: "Calendar", icon: ICONS.appointments, exact: true },
@@ -92,13 +97,18 @@ export function MobileTabBar({ isAdmin = false, isSiteSurveyTech = false }: { is
       style={{ paddingBottom: "env(safe-area-inset-bottom)" }}
     >
       {TABS.map((tab) => {
-        const active = pathname === tab.href || (!tab.exact && pathname.startsWith(`${tab.href}/`));
+        const active = pendingHref
+          ? pendingHref === tab.href
+          : pathname === tab.href || (!tab.exact && pathname.startsWith(`${tab.href}/`));
         return (
           <Link
             key={tab.href}
             href={tab.href}
+            onClick={() => {
+              if (tab.href !== pathname) setPending({ href: tab.href, from: pathname });
+            }}
             className={cn(
-              "flex flex-1 flex-col items-center gap-0.5 py-2 text-[11px] font-medium transition-colors active:opacity-60",
+              "flex flex-1 flex-col items-center gap-0.5 py-2 text-[11px] font-medium transition-[color,transform] duration-100 active:scale-90",
               active ? "text-blue-600 dark:text-blue-400" : "text-black/50 dark:text-white/50"
             )}
           >
