@@ -192,7 +192,7 @@ export function SurveyCalendar({ viewer, initialSurveyId, today }: { viewer: Sur
 
   return (
     <div className="mx-auto flex min-h-0 w-full max-w-6xl flex-1 flex-col gap-1.5 px-2 pb-1 pt-2 sm:px-3 md:gap-2 md:px-6 md:pb-3 md:pt-3">
-      {/* One row at every width. On phones the labels shorten and the view
+      {/* One row at every width. Below tablet width (md) the labels shorten and the view
           and filter switchers become small menus so everything fits; Today
           shows there only when you've moved off today. */}
       {searchOpen ? (
@@ -218,7 +218,7 @@ export function SurveyCalendar({ viewer, initialSurveyId, today }: { viewer: Sur
           </button>
         </div>
       ) : (
-      <div className="flex items-center gap-1 sm:gap-2">
+      <div className="flex items-center gap-1 md:gap-2">
         <div className="flex min-w-0 flex-1 items-center gap-0.5">
           {filter === "all" && view === "list" ? (
             <p className="min-w-0 truncate text-sm font-semibold">{status ? STATUS_LABEL[status] : "Upcoming"}</p>
@@ -230,7 +230,7 @@ export function SurveyCalendar({ viewer, initialSurveyId, today }: { viewer: Sur
               <button
                 type="button"
                 onClick={() => setAnchor(today)}
-                className={cn("h-9 shrink-0 rounded-full border border-black/15 px-3 text-xs font-medium dark:border-white/20", anchor === today && "hidden sm:block")}
+                className={cn("h-9 shrink-0 rounded-full border border-black/15 px-3 text-xs font-medium dark:border-white/20", anchor === today && "hidden md:block")}
               >
                 Today
               </button>
@@ -238,16 +238,16 @@ export function SurveyCalendar({ viewer, initialSurveyId, today }: { viewer: Sur
                 <ChevronIcon dir="right" />
               </button>
               <p className="ml-0.5 min-w-0 truncate text-sm font-semibold">
-                <span className="sm:hidden">{shortTitle}</span>
-                <span className="hidden sm:inline">{title}</span>
+                <span className="md:hidden">{shortTitle}</span>
+                <span className="hidden md:inline">{title}</span>
               </p>
             </>
           ) : (
             <p className="min-w-0 truncate text-sm font-semibold">{filter === "unlinked" ? "Unlinked" : "Needs review"}</p>
           )}
-          {loading && <span className="ml-1 hidden shrink-0 text-[11px] text-black/40 sm:inline dark:text-white/40">Loading…</span>}
+          {loading && <span className="ml-1 hidden shrink-0 text-[11px] text-black/40 md:inline dark:text-white/40">Loading…</span>}
         </div>
-        <div className="hidden shrink-0 rounded-full border border-black/15 p-0.5 sm:inline-flex dark:border-white/20">
+        <div className="hidden shrink-0 rounded-full border border-black/15 p-0.5 md:inline-flex dark:border-white/20">
           {VIEWS.map((v) => (
             <button
               key={v}
@@ -266,7 +266,7 @@ export function SurveyCalendar({ viewer, initialSurveyId, today }: { viewer: Sur
           ))}
         </div>
         {view === "day" && filter === "all" && (
-          <div className="hidden shrink-0 rounded-full border border-black/15 p-0.5 sm:inline-flex dark:border-white/20">
+          <div className="hidden shrink-0 rounded-full border border-black/15 p-0.5 md:inline-flex dark:border-white/20">
             {(["list", "timeline"] as const).map((m) => (
               <button
                 key={m}
@@ -284,7 +284,7 @@ export function SurveyCalendar({ viewer, initialSurveyId, today }: { viewer: Sur
             ))}
           </div>
         )}
-        <div className="sm:hidden">
+        <div className="md:hidden">
           <Menu
             label={<span className="capitalize">{filter !== "all" ? "View" : view === "list" ? "All" : view}</span>}
             active={false}
@@ -303,7 +303,7 @@ export function SurveyCalendar({ viewer, initialSurveyId, today }: { viewer: Sur
           label={
             <>
               <FunnelIcon />
-              <span className={cn("max-w-[7rem] truncate", (status ?? filter) === "all" && "hidden sm:inline")}>{MENU_LABEL[status ?? filter]}</span>
+              <span className={cn("max-w-[7rem] truncate", (status ?? filter) === "all" && "hidden md:inline")}>{MENU_LABEL[status ?? filter]}</span>
             </>
           }
           active={(status ?? filter) !== "all"}
@@ -333,9 +333,9 @@ export function SurveyCalendar({ viewer, initialSurveyId, today }: { viewer: Sur
           type="button"
           onClick={() => setCreating(true)}
           aria-label="New survey"
-          className="flex h-8 min-w-8 shrink-0 items-center justify-center rounded-full bg-blue-600 px-2 text-sm font-semibold text-white active:bg-blue-700 sm:px-3.5 sm:text-xs md:text-sm"
+          className="flex h-8 min-w-8 shrink-0 items-center justify-center rounded-full bg-blue-600 px-2 text-sm font-semibold text-white active:bg-blue-700 md:px-3.5 md:text-xs md:text-sm"
         >
-          +<span className="hidden sm:inline">&nbsp;New Survey</span>
+          +<span className="hidden md:inline">&nbsp;New Survey</span>
         </button>
         )}
       </div>

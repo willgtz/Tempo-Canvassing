@@ -185,7 +185,7 @@ export function AppointmentsCalendar({
           </button>
         </div>
       ) : (
-        <div className="flex shrink-0 items-center gap-1 sm:gap-2">
+        <div className="flex shrink-0 items-center gap-1 md:gap-2">
           <div className="flex min-w-0 flex-1 items-center gap-0.5">
             {view === "list" ? (
               <p className="min-w-0 truncate text-sm font-semibold">All appointments</p>
@@ -197,7 +197,7 @@ export function AppointmentsCalendar({
                 <button
                   type="button"
                   onClick={() => setReferenceDate(new Date())}
-                  className={cn("h-9 shrink-0 rounded-full border border-black/15 px-3 text-xs font-medium dark:border-white/20", isOnToday && "hidden sm:block")}
+                  className={cn("h-9 shrink-0 rounded-full border border-black/15 px-3 text-xs font-medium dark:border-white/20", isOnToday && "hidden md:block")}
                 >
                   Today
                 </button>
@@ -205,13 +205,13 @@ export function AppointmentsCalendar({
                   <ChevronIcon dir="right" />
                 </button>
                 <p className="ml-0.5 min-w-0 truncate text-sm font-semibold">
-                  <span className="sm:hidden">{shortTitle}</span>
-                  <span className="hidden sm:inline">{title}</span>
+                  <span className="md:hidden">{shortTitle}</span>
+                  <span className="hidden md:inline">{title}</span>
                 </p>
               </>
             )}
           </div>
-          <div className="hidden shrink-0 rounded-full border border-black/15 p-0.5 sm:inline-flex dark:border-white/20">
+          <div className="hidden shrink-0 rounded-full border border-black/15 p-0.5 md:inline-flex dark:border-white/20">
             {VIEWS.map((v) => (
               <button
                 key={v}
@@ -227,7 +227,7 @@ export function AppointmentsCalendar({
             ))}
           </div>
           {view === "day" && (
-            <div className="hidden shrink-0 rounded-full border border-black/15 p-0.5 sm:inline-flex dark:border-white/20">
+            <div className="hidden shrink-0 rounded-full border border-black/15 p-0.5 md:inline-flex dark:border-white/20">
               {(["list", "timeline"] as const).map((m) => (
                 <button
                   key={m}
@@ -245,7 +245,7 @@ export function AppointmentsCalendar({
               ))}
             </div>
           )}
-          <div className="sm:hidden">
+          <div className="md:hidden">
             <ViewMenu
               label={view === "list" ? "All" : view}
               value={view === "day" ? `day-${dayMode}` : view}
@@ -277,9 +277,9 @@ export function AppointmentsCalendar({
             type="button"
             onClick={onAdd}
             aria-label="New appointment"
-            className="flex h-8 min-w-8 shrink-0 items-center justify-center rounded-full bg-blue-600 px-2 text-sm font-semibold text-white active:bg-blue-700 sm:px-3.5 sm:text-xs md:text-sm"
+            className="flex h-8 min-w-8 shrink-0 items-center justify-center rounded-full bg-blue-600 px-2 text-sm font-semibold text-white active:bg-blue-700 md:px-3.5 md:text-xs md:text-sm"
           >
-            +<span className="hidden sm:inline">&nbsp;New Appointment</span>
+            +<span className="hidden md:inline">&nbsp;New Appointment</span>
           </button>
         </div>
       )}
