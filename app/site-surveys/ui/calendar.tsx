@@ -42,8 +42,8 @@ function rangeFor(view: View, anchor: string): { from: string; to: string } {
   return { from: s, to: addDays(s, 42) };
 }
 
-// Company calendar for admins and the tech: day (default on phones),
-// week and month, color-coded by status.
+// Company calendar for admins and the tech: day (the default), week and
+// month, color-coded by status.
 export function SurveyCalendar({ viewer, initialSurveyId, today }: { viewer: SurveyViewerKind; initialSurveyId: string | null; today: string }) {
   const router = useRouter();
   const [view, setView] = useState<View>("day");
@@ -62,12 +62,6 @@ export function SurveyCalendar({ viewer, initialSurveyId, today }: { viewer: Sur
   const [loadedKey, setLoadedKey] = useState<string | null>(null);
   const scrollRef = useRef<HTMLDivElement>(null);
   const scrolledFor = useRef<string | null>(null);
-
-  useEffect(() => {
-    // Week view by default on wider screens.
-    // eslint-disable-next-line react-hooks/set-state-in-effect -- one-time viewport check
-    if (window.matchMedia("(min-width: 768px)").matches) setView("week");
-  }, []);
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -107,7 +101,7 @@ export function SurveyCalendar({ viewer, initialSurveyId, today }: { viewer: Sur
       return;
     }
     const live = items.filter((i) => i.survey.status !== "canceled");
-    if (view === "week" && !window.matchMedia("(min-width: 768px)").matches) {
+    if (view === "week" && !window.matchMedia("(min-width: 640px)").matches) {
       const first = el.querySelector<HTMLElement>('[data-has-surveys="true"]');
       el.scrollTop = first ? first.offsetTop - el.offsetTop : 0;
       return;
@@ -135,29 +129,67 @@ export function SurveyCalendar({ viewer, initialSurveyId, today }: { viewer: Sur
         ? `${formatDateOnly(weekStart(anchor))} – ${formatDateOnly(addDays(weekStart(anchor), 6))}`
         : new Intl.DateTimeFormat("en-US", { month: "long", year: "numeric", timeZone: "UTC" }).format(new Date(`${anchor.slice(0, 7)}-15T12:00:00Z`));
 
+  const NAV_BTN = "flex h-8 w-8 items-center justify-center rounded-full text-lg leading-none hover:bg-black/5 active:bg-black/10 dark:hover:bg-white/10";
+
   return (
-    <div className="mx-auto flex min-h-0 w-full max-w-6xl flex-1 flex-col gap-3 p-3 md:p-6">
-      <div className="flex flex-wrap items-center justify-between gap-2">
+    <div className="mx-auto flex min-h-0 w-full max-w-6xl flex-1 flex-col gap-1.5 px-2 pb-1 pt-2 sm:px-3 md:gap-3 md:p-6">
+      <div className="hidden items-center justify-between gap-2 md:flex">
         <h1 className="text-xl font-semibold">{viewer === "tech" ? "My Survey Calendar" : "Site Surveys"}</h1>
         <Button type="button" size="md" onClick={() => setCreating(true)}>
           + New Survey
         </Button>
       </div>
 
-      <div className="flex flex-wrap items-center gap-2">
-        {(["all", "unlinked", "review"] as const).map((f) => (
+      {/* One compact toolbar: a single row on wide screens (iPhone Fold inner
+          screen, tablets), two short rows on a phone. */}
+      <div className="flex flex-wrap items-center gap-x-2 gap-y-1.5">
+        <div className="flex min-w-[14rem] flex-1 items-center gap-0.5">
+          {filter === "all" ? (
+            <>
+              <button type="button" onClick={() => step(-1)} className={NAV_BTN} aria-label="Previous">
+                ‹
+              </button>
+              <button type="button" onClick={() => setAnchor(today)} className="h-7 rounded-full border border-black/15 px-2.5 text-xs font-medium dark:border-white/20">
+                Today
+              </button>
+              <button type="button" onClick={() => step(1)} className={NAV_BTN} aria-label="Next">
+                ›
+              </button>
+              <p className="ml-1 min-w-0 flex-1 truncate text-sm font-semibold">{title}</p>
+            </>
+          ) : (
+            <p className="min-w-0 flex-1 truncate text-sm font-semibold">{filter === "unlinked" ? "Unlinked surveys" : "Needs review"}</p>
+          )}
+          {loading && <span className="shrink-0 text-[11px] text-black/40 dark:text-white/40">Loading…</span>}
+        </div>
+        <div className="flex items-center gap-1.5">
+          <div className="inline-flex rounded-full border border-black/15 p-0.5 dark:border-white/20">
+            {(["day", "week", "month"] as const).map((v) => (
+              <button
+                key={v}
+                type="button"
+                onClick={() => {
+                  setView(v);
+                  setFilter("all");
+                }}
+                className={cn(
+                  "h-7 rounded-full px-2.5 text-xs font-medium capitalize",
+                  view === v && filter === "all" ? "bg-black text-white dark:bg-white dark:text-black" : "text-black/70 dark:text-white/70"
+                )}
+              >
+                {v}
+              </button>
+            ))}
+          </div>
+          <FilterMenu value={filter} onChange={setFilter} />
           <button
-            key={f}
             type="button"
-            onClick={() => setFilter(f)}
-            className={cn(
-              "rounded-full border px-3 py-1.5 text-xs font-medium",
-              filter === f ? "border-blue-600 bg-blue-600 text-white" : "border-black/15 dark:border-white/20"
-            )}
+            onClick={() => setCreating(true)}
+            className="h-8 rounded-full bg-blue-600 px-3 text-xs font-semibold text-white active:bg-blue-700 md:hidden"
           >
-            {f === "all" ? "Calendar" : f === "unlinked" ? "Unlinked" : "Needs review"}
+            + New
           </button>
-        ))}
+        </div>
       </div>
 
       {filter !== "all" ? (
@@ -166,39 +198,6 @@ export function SurveyCalendar({ viewer, initialSurveyId, today }: { viewer: Sur
         </div>
       ) : (
         <>
-          <div className="flex items-center justify-between gap-2">
-            <div className="flex items-center gap-1">
-              <button type="button" onClick={() => step(-1)} className="rounded-full px-3 py-2 text-lg leading-none hover:bg-black/5 dark:hover:bg-white/10" aria-label="Previous">
-                ‹
-              </button>
-              <button type="button" onClick={() => setAnchor(today)} className="rounded-full border border-black/15 px-3 py-1 text-xs font-medium dark:border-white/20">
-                Today
-              </button>
-              <button type="button" onClick={() => step(1)} className="rounded-full px-3 py-2 text-lg leading-none hover:bg-black/5 dark:hover:bg-white/10" aria-label="Next">
-                ›
-              </button>
-            </div>
-            <div className="inline-flex rounded-full border border-black/15 p-0.5 dark:border-white/20">
-              {(["day", "week", "month"] as const).map((v) => (
-                <button
-                  key={v}
-                  type="button"
-                  onClick={() => setView(v)}
-                  className={cn(
-                    "rounded-full px-3 py-1 text-xs font-medium capitalize",
-                    view === v ? "bg-black text-white dark:bg-white dark:text-black" : "text-black/70 dark:text-white/70"
-                  )}
-                >
-                  {v}
-                </button>
-              ))}
-            </div>
-          </div>
-          <p className="text-sm font-medium">
-            {title}
-            {loading && <span className="ml-2 text-xs font-normal text-black/40 dark:text-white/40">Loading…</span>}
-          </p>
-
           <div ref={scrollRef} className="min-h-0 flex-1 overflow-y-auto overscroll-contain">
             {view === "day" && (
               <DayColumn
@@ -211,7 +210,7 @@ export function SurveyCalendar({ viewer, initialSurveyId, today }: { viewer: Sur
             )}
             {view === "week" && (
               <>
-                <div className="hidden md:block">
+                <div className="hidden sm:block">
                   <div className="sticky top-0 z-10 grid grid-cols-[3rem_repeat(7,minmax(0,1fr))] gap-1 bg-white pb-1 dark:bg-neutral-950">
                     <div />
                     {Array.from({ length: 7 }, (_, i) => addDays(weekStart(anchor), i)).map((d) => (
@@ -243,7 +242,7 @@ export function SurveyCalendar({ viewer, initialSurveyId, today }: { viewer: Sur
                     ))}
                   </div>
                 </div>
-                <div className="space-y-3 md:hidden">
+                <div className="space-y-3 sm:hidden">
                   {Array.from({ length: 7 }, (_, i) => addDays(weekStart(anchor), i)).map((d) => {
                     const dayItems = byDate.get(d) ?? [];
                     return (
@@ -334,6 +333,52 @@ export function SurveyCalendar({ viewer, initialSurveyId, today }: { viewer: Sur
   );
 }
 
+const FILTER_LABEL: Record<Filter, string> = { all: "All", unlinked: "Unlinked", review: "Needs review" };
+
+// A small custom menu rather than a native <select>: iOS zooms the page in
+// on selects with text under 16px.
+function FilterMenu({ value, onChange }: { value: Filter; onChange: (f: Filter) => void }) {
+  const [open, setOpen] = useState(false);
+  return (
+    <div className="relative">
+      <button
+        type="button"
+        onClick={() => setOpen((o) => !o)}
+        aria-haspopup="menu"
+        aria-expanded={open}
+        className={cn(
+          "flex h-8 items-center gap-1 rounded-full border px-2.5 text-xs font-medium",
+          value === "all" ? "border-black/15 dark:border-white/20" : "border-blue-600 bg-blue-600 text-white"
+        )}
+      >
+        {FILTER_LABEL[value]}
+        <span className="text-[9px] opacity-70">▼</span>
+      </button>
+      {open && (
+        <>
+          <div className="fixed inset-0 z-20" onClick={() => setOpen(false)} />
+          <div role="menu" className="absolute right-0 z-30 mt-1 w-40 overflow-hidden rounded-xl border border-black/10 bg-white shadow-lg dark:border-white/15 dark:bg-neutral-900">
+            {(["all", "unlinked", "review"] as const).map((f) => (
+              <button
+                key={f}
+                type="button"
+                role="menuitem"
+                onClick={() => {
+                  onChange(f);
+                  setOpen(false);
+                }}
+                className={cn("block w-full px-3 py-2.5 text-left text-sm active:bg-black/5 dark:active:bg-white/10", value === f && "font-semibold text-blue-600 dark:text-blue-400")}
+              >
+                {FILTER_LABEL[f]}
+              </button>
+            ))}
+          </div>
+        </>
+      )}
+    </div>
+  );
+}
+
 function Legend() {
   const entries: [string, string][] = [
     ["Scheduled", STATUS_COLOR.scheduled],
@@ -345,14 +390,14 @@ function Legend() {
     ["Canceled", STATUS_COLOR.canceled],
   ];
   return (
-    <div className="flex flex-wrap gap-x-3 gap-y-1 pt-1 text-[11px] text-black/60 dark:text-white/60">
+    <div className="flex gap-x-3 gap-y-1 overflow-x-auto whitespace-nowrap pt-0.5 text-[11px] text-black/60 [scrollbar-width:none] md:flex-wrap md:pt-1 dark:text-white/60">
       {entries.map(([label, color]) => (
-        <span key={label} className="inline-flex items-center gap-1">
+        <span key={label} className="inline-flex shrink-0 items-center gap-1">
           <span className="h-2.5 w-2.5 rounded-sm" style={{ background: color }} />
           {label}
         </span>
       ))}
-      <span className="inline-flex items-center gap-1">
+      <span className="inline-flex shrink-0 items-center gap-1">
         <span className="h-2.5 w-2.5 rounded-sm bg-[repeating-linear-gradient(45deg,#9ca3af55,#9ca3af55_3px,transparent_3px,transparent_6px)]" />
         Blocked
       </span>

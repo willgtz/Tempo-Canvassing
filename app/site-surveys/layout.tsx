@@ -49,7 +49,7 @@ export default async function SiteSurveysLayout({ children }: { children: React.
           <SignOutButton />
         </div>
       </nav>
-      <div className="flex items-center justify-between gap-3 border-b border-black/10 px-4 py-2 md:hidden dark:border-white/10">
+      <div className="flex items-center justify-between gap-3 border-b border-black/10 px-3 py-1.5 md:hidden dark:border-white/10">
         <span className="text-sm font-medium">Site Surveys</span>
         <div className="flex items-center gap-3">
           {isAdmin && (
