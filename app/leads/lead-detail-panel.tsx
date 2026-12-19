@@ -14,6 +14,7 @@ import {
 import { SetAppointmentModal } from "./set-appointment-modal";
 import { DispositionSelect } from "./disposition-select";
 import { AddressActionsMenu } from "@/components/address-actions-menu";
+import { PhoneActionsMenu } from "@/components/phone-actions-menu";
 import { getCurrentLocation, distanceFeet } from "@/lib/geo";
 import { useSlideIn } from "@/lib/use-slide-in";
 import { cn } from "@/components/ui/cn";
@@ -375,6 +376,11 @@ export function LeadDetailPanel({
             className="text-left text-sm text-black/70 underline decoration-black/30 underline-offset-2 hover:decoration-black dark:text-white/70 dark:decoration-white/30 dark:hover:decoration-white"
           />
         </div>
+        {lead.phone && (
+          <div className="mt-1">
+            <PhoneActionsMenu phone={lead.phone} />
+          </div>
+        )}
 
         {specialList && (
           <p

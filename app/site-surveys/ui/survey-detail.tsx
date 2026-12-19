@@ -31,6 +31,7 @@ import {
 import { BookingFlow } from "./booking-flow";
 import { mapsUrl, StatusChip, surveyAddress, useSurveyChanges } from "./bits";
 import { Sheet } from "./sheet";
+import { PhoneActionsMenu } from "@/components/phone-actions-menu";
 
 const EVENT_LABEL: Record<string, string> = {
   created: "Scheduled",
@@ -185,9 +186,9 @@ function DetailBody({ detail, onReschedule, onChanged }: { detail: Detail; onRes
           </a>
         )}
         {s.customer_phone && (
-          <a href={`tel:${s.customer_phone.replace(/[^\d+]/g, "")}`} className="block text-blue-600 dark:text-blue-400">
-            {s.customer_phone}
-          </a>
+          <div>
+            <PhoneActionsMenu phone={s.customer_phone} />
+          </div>
         )}
         {s.customer_email && <p className="text-black/70 dark:text-white/70">{s.customer_email}</p>}
         <p className="text-black/60 dark:text-white/60">

@@ -17,6 +17,7 @@ import { Button } from "@/components/ui/button";
 import { Input, Select } from "@/components/ui/input";
 import { Badge } from "@/components/ui/badge";
 import { AddressActionsMenu } from "@/components/address-actions-menu";
+import { PhoneActionsMenu } from "@/components/phone-actions-menu";
 import { CscOriginBanner } from "@/components/csc-origin-banner";
 import { useSlideIn } from "@/lib/use-slide-in";
 import { cn } from "@/components/ui/cn";
@@ -232,7 +233,9 @@ export function RepAppointmentDetail({
               <p className="text-sm text-black/60 dark:text-white/60">—</p>
             )}
             {lead?.phone && (
-              <p className="mt-0.5 text-sm text-black/60 dark:text-white/60">{lead.phone}</p>
+              <div className="mt-0.5">
+                <PhoneActionsMenu phone={lead.phone} />
+              </div>
             )}
             <CscOriginBanner
               originAppointmentId={appointment.origin_appointment_id}
