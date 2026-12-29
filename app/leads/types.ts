@@ -29,6 +29,9 @@ export type Disposition = {
   sort_order: number;
   // Only usable on special list leads (e.g. Dead Lead).
   special_only: boolean;
+  // Set only by the nightly lead-aging job (Enfin Pin, Aged Lead): never
+  // offered in a status picker, but shown on the map and in filters.
+  system_only: boolean;
 };
 
 // Every active profile — used to populate the rep filter dropdown so a

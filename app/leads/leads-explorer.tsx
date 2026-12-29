@@ -164,6 +164,17 @@ export function LeadsExplorer({
   const [, startTogglingVisited] = useTransition();
   const [showMobileFilters, setShowMobileFilters] = useState(false);
   const [showMobileSearch, setShowMobileSearch] = useState(false);
+  // Desktop/iPad filter drop-down; closes on a click anywhere outside it.
+  const [showDesktopFilters, setShowDesktopFilters] = useState(false);
+  const desktopFiltersRef = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (!showDesktopFilters) return;
+    function handleClickOutside(e: MouseEvent) {
+      if (desktopFiltersRef.current && !desktopFiltersRef.current.contains(e.target as Node)) setShowDesktopFilters(false);
+    }
+    document.addEventListener("mousedown", handleClickOutside);
+    return () => document.removeEventListener("mousedown", handleClickOutside);
+  }, [showDesktopFilters]);
 
   // Filters (and view mode) survive a refresh/reopen — restored once on
   // mount below, written back on every subsequent change. Scoped to
@@ -942,13 +953,126 @@ export function LeadsExplorer({
         </>
       )}
 
-      {/* Disposition gets its own full-width row, separate from the rest
-          of the filter fields below — with many dispositions configured,
-          its pill group can grow wide enough to crowd out Rep/Zip/Date/
-          Search on the same flex-wrap row and push them around
-          unpredictably. Isolating it keeps the second row's wrapping
-          consistent regardless of how many dispositions exist. */}
-      <div className="duo-hide hidden border-b border-black/10 px-6 pt-3 md:block dark:border-white/10">
+      {/* Desktop / iPad: one slim bar (search, Filters, actions, view
+          toggle) so the map gets the rest of the screen. Every filter
+          (disposition, special lists, rep, zip, dates) lives in a
+          drop-down under the bar that closes on a click outside. */}
+      <div ref={desktopFiltersRef} className="duo-hide relative hidden border-b border-black/10 px-4 py-2 md:block lg:px-6 dark:border-white/10">
+        <div className="flex items-center gap-2">
+          <div className="flex min-w-0 gap-1">
+            <Input
+              value={addressQuery}
+              onChange={(e) => setAddressQuery(e.target.value)}
+              onKeyDown={(e) => {
+                if (e.key === "Enter") {
+                  e.preventDefault();
+                  setAppliedAddressQuery(addressQuery);
+                }
+              }}
+              placeholder="Search address"
+              className="w-36 lg:w-64"
+            />
+            <Button type="button" variant="secondary" size="sm" onClick={() => setAppliedAddressQuery(addressQuery)}>
+              Search
+            </Button>
+          </div>
+          <button
+            type="button"
+            onClick={() => setShowDesktopFilters((o) => !o)}
+            aria-expanded={showDesktopFilters}
+            className={cn(
+              "flex shrink-0 items-center gap-1.5 rounded-full border px-3 py-1 text-sm font-medium transition-colors",
+              showDesktopFilters || activeFilterCount > 0
+                ? "border-blue-600 text-blue-700 dark:border-blue-500 dark:text-blue-300"
+                : "border-black/15 hover:bg-black/5 dark:border-white/20 dark:hover:bg-white/10"
+            )}
+          >
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={1.8} className="h-4 w-4">
+              <path strokeLinecap="round" strokeLinejoin="round" d="M4 6h16M7 12h10M10 18h4" />
+            </svg>
+            Filters{activeFilterCount > 0 && ` (${activeFilterCount})`}
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2} className={cn("h-3.5 w-3.5 transition-transform", showDesktopFilters && "rotate-180")}>
+              <path strokeLinecap="round" strokeLinejoin="round" d="M19.5 8.25 12 15.75 4.5 8.25" />
+            </svg>
+          </button>
+          {activeFilterCount > 0 && (
+            <button
+              type="button"
+              onClick={handleClearFilters}
+              className="shrink-0 text-sm text-black/50 underline-offset-2 hover:underline dark:text-white/50"
+            >
+              Clear
+            </button>
+          )}
+
+        <div className="ml-auto flex shrink-0 items-center gap-2">
+          {selectMode ? (
+            <>
+              <span className="text-sm">
+                {selectedLeadIds.length} selected
+                {viewMode === "list" && (
+                  <span className="ml-1 text-black/50 dark:text-white/50">
+                    (switch to Map to pick pins)
+                  </span>
+                )}
+              </span>
+              <Button
+                type="button"
+                size="sm"
+                onClick={handleBuildRoute}
+                disabled={selectedLeadIds.length < 1 || isRouting}
+              >
+                {isRouting ? "Routing…" : "Route"}
+              </Button>
+              <Button type="button" variant="secondary" size="sm" onClick={handleCancelSelect}>
+                Cancel
+              </Button>
+              {routeError && (
+                <span className="text-sm text-red-600 dark:text-red-400">{routeError}</span>
+              )}
+            </>
+          ) : (
+            <>
+              <Button type="button" size="sm" onClick={() => setShowAddLead(true)}>
+                + Add Lead
+              </Button>
+              <Button type="button" variant="secondary" size="sm" onClick={handleStartSelect}>
+                Select<span className="hidden lg:inline">&nbsp;Leads</span>
+              </Button>
+            </>
+          )}
+          <span className="text-sm text-black/60 dark:text-white/60">
+            {filteredLeads.length} lead{filteredLeads.length === 1 ? "" : "s"}
+            <span className="hidden xl:inline">
+              {viewMode === "map" && withoutLocation > 0 && ` (${withoutLocation} without a location)`}
+              {viewMode === "map" && hiddenFromMapCount > 0 && ` (${hiddenFromMapCount} closed out, in List only)`}
+            </span>
+          </span>
+          <div className="flex overflow-hidden rounded-full border border-black/15 dark:border-white/20">
+            <button
+              onClick={() => setViewMode("map")}
+              className={cn(
+                "px-3 py-1 text-sm font-medium transition-colors",
+                viewMode === "map" ? "bg-blue-600 text-white dark:bg-blue-500" : "hover:bg-black/5 dark:hover:bg-white/10"
+              )}
+            >
+              Map
+            </button>
+            <button
+              onClick={() => setViewMode("list")}
+              className={cn(
+                "px-3 py-1 text-sm font-medium transition-colors",
+                viewMode === "list" ? "bg-blue-600 text-white dark:bg-blue-500" : "hover:bg-black/5 dark:hover:bg-white/10"
+              )}
+            >
+              List
+            </button>
+          </div>
+        </div>
+        </div>
+
+        {showDesktopFilters && (
+          <div className="absolute inset-x-4 top-full z-30 mt-1 max-h-[70vh] overflow-y-auto rounded-xl border border-black/15 bg-white p-4 shadow-lg lg:inset-x-6 dark:border-white/20 dark:bg-neutral-900">
         <div className="space-y-1">
           <label className="text-xs font-medium">Disposition</label>
           <div className="flex flex-wrap items-center gap-2">
@@ -993,10 +1117,7 @@ export function LeadsExplorer({
           </div>
         </div>
         {listFilterSection && <div className="mt-3">{listFilterSection}</div>}
-      </div>
-
-      <div className="duo-hide hidden border-b border-black/10 px-6 py-3 md:block dark:border-white/10">
-        <div className="flex flex-wrap items-end gap-3">
+            <div className="mt-4 flex flex-wrap items-end gap-3">
           {canFilterByRep && (
             <div className="space-y-1">
               <label className="text-xs font-medium">Rep</label>
@@ -1049,92 +1170,17 @@ export function LeadsExplorer({
           <Input type="date" value={updatedTo} onChange={(e) => setUpdatedTo(e.target.value)} className="block" />
         </div>
 
-        <div className="space-y-1">
-          <label className="text-xs font-medium">Search address</label>
-          <div className="flex gap-1">
-            <Input
-              value={addressQuery}
-              onChange={(e) => setAddressQuery(e.target.value)}
-              onKeyDown={(e) => {
-                if (e.key === "Enter") {
-                  e.preventDefault();
-                  setAppliedAddressQuery(addressQuery);
-                }
-              }}
-              placeholder="123 Main St"
-            />
-            <Button type="button" variant="secondary" size="sm" onClick={() => setAppliedAddressQuery(addressQuery)}>
-              Search
-            </Button>
-          </div>
-        </div>
-
-        <div className="ml-auto flex items-center gap-2">
-          {selectMode ? (
-            <>
-              <span className="text-sm">
-                {selectedLeadIds.length} selected
-                {viewMode === "list" && (
-                  <span className="ml-1 text-black/50 dark:text-white/50">
-                    (switch to Map to pick pins)
-                  </span>
-                )}
-              </span>
-              <Button
-                type="button"
-                size="sm"
-                onClick={handleBuildRoute}
-                disabled={selectedLeadIds.length < 1 || isRouting}
-              >
-                {isRouting ? "Routing…" : "Route"}
-              </Button>
-              <Button type="button" variant="secondary" size="sm" onClick={handleCancelSelect}>
-                Cancel
-              </Button>
-              {routeError && (
-                <span className="text-sm text-red-600 dark:text-red-400">{routeError}</span>
-              )}
-            </>
-          ) : (
-            <>
-              <Button type="button" size="sm" onClick={() => setShowAddLead(true)}>
-                + Add Lead
-              </Button>
-              <Button type="button" variant="secondary" size="sm" onClick={handleStartSelect}>
-                Select Leads
-              </Button>
+            </div>
+            <div className="mt-4 flex justify-end gap-2 border-t border-black/10 pt-3 dark:border-white/10">
               <Button type="button" variant="secondary" size="sm" onClick={handleClearFilters}>
                 Clear filters
               </Button>
-            </>
-          )}
-          <span className="text-sm text-black/60 dark:text-white/60">
-            {filteredLeads.length} lead{filteredLeads.length === 1 ? "" : "s"}
-            {viewMode === "map" && withoutLocation > 0 && ` (${withoutLocation} without a location)`}
-            {viewMode === "map" && hiddenFromMapCount > 0 && ` (${hiddenFromMapCount} closed out, in List only)`}
-          </span>
-          <div className="flex overflow-hidden rounded-full border border-black/15 dark:border-white/20">
-            <button
-              onClick={() => setViewMode("map")}
-              className={cn(
-                "px-3 py-1 text-sm font-medium transition-colors",
-                viewMode === "map" ? "bg-blue-600 text-white dark:bg-blue-500" : "hover:bg-black/5 dark:hover:bg-white/10"
-              )}
-            >
-              Map
-            </button>
-            <button
-              onClick={() => setViewMode("list")}
-              className={cn(
-                "px-3 py-1 text-sm font-medium transition-colors",
-                viewMode === "list" ? "bg-blue-600 text-white dark:bg-blue-500" : "hover:bg-black/5 dark:hover:bg-white/10"
-              )}
-            >
-              List
-            </button>
+              <Button type="button" size="sm" onClick={() => setShowDesktopFilters(false)}>
+                Done
+              </Button>
+            </div>
           </div>
-        </div>
-      </div>
+        )}
       {showRerouteBanner && (
         <p className="mt-2 flex items-center justify-between gap-2 text-xs text-black/50 dark:text-white/50">
           <span>

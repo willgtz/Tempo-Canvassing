@@ -10,6 +10,11 @@ export type Disposition = {
   sort_order: number;
   is_default: boolean;
   special_only: boolean;
+  // Used by the nightly lead-aging job (New Homeowner -> Enfin Pin ->
+  // Aged Lead): can't be deleted or made special-only. system_only ones
+  // are set only by the job, so they can't be the default either.
+  aging_role: string | null;
+  system_only: boolean;
 };
 
 export function DispositionRow({ disposition }: { disposition: Disposition }) {
@@ -89,7 +94,7 @@ export function DispositionRow({ disposition }: { disposition: Disposition }) {
           <input
             type="checkbox"
             checked={isDefault}
-            disabled={specialOnly}
+            disabled={specialOnly || disposition.system_only}
             onChange={(e) => setIsDefault(e.target.checked)}
           />
         </td>
@@ -97,6 +102,7 @@ export function DispositionRow({ disposition }: { disposition: Disposition }) {
           <input
             type="checkbox"
             checked={specialOnly}
+            disabled={!!disposition.aging_role}
             onChange={(e) => {
               setSpecialOnly(e.target.checked);
               if (e.target.checked) setIsDefault(false);
@@ -130,7 +136,14 @@ export function DispositionRow({ disposition }: { disposition: Disposition }) {
 
   return (
     <tr className="border-t border-black/5 dark:border-white/10">
-      <td className="px-3 py-2">{disposition.name}</td>
+      <td className="px-3 py-2">
+        {disposition.name}
+        {disposition.aging_role && (
+          <span className="mt-0.5 block text-xs text-black/50 dark:text-white/50">
+            {disposition.system_only ? "Set automatically by lead aging" : "Used by lead aging"}
+          </span>
+        )}
+      </td>
       <td className="px-3 py-2">
         <span className="inline-flex items-center gap-2">
           <span
@@ -151,13 +164,15 @@ export function DispositionRow({ disposition }: { disposition: Disposition }) {
           >
             Edit
           </button>
-          <button
-            onClick={handleDelete}
-            disabled={isPending}
-            className="rounded border border-red-300 px-2 py-1 text-xs text-red-600 disabled:opacity-50 dark:border-red-800 dark:text-red-400"
-          >
-            Delete
-          </button>
+          {!disposition.aging_role && (
+            <button
+              onClick={handleDelete}
+              disabled={isPending}
+              className="rounded border border-red-300 px-2 py-1 text-xs text-red-600 disabled:opacity-50 dark:border-red-800 dark:text-red-400"
+            >
+              Delete
+            </button>
+          )}
         </div>
         {error && (
           <p className="mt-1 text-right text-xs text-red-600 dark:text-red-400">{error}</p>

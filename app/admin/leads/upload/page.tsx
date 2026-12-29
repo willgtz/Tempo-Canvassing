@@ -8,7 +8,7 @@ export default async function UploadLeadsPage({ searchParams }: { searchParams: 
   const { list: initialListId } = await searchParams;
   const supabase = await createClient();
   const [{ data: dispositions, error }, { data: specialLists }] = await Promise.all([
-    supabase.from("dispositions").select("id, name, color, is_default, special_only").order("sort_order"),
+    supabase.from("dispositions").select("id, name, color, is_default, special_only, system_only").order("sort_order"),
     // Uploading to a special list is super-admin only.
     isSuperAdmin
       ? supabase.from("special_lists").select("id, name, color").order("is_csc", { ascending: false }).order("name")

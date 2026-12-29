@@ -74,7 +74,10 @@ export function DispositionSelect({
             <span className="inline-block h-2 w-2 shrink-0 rounded-full" style={{ backgroundColor: DEFAULT_COLOR }} />
             No disposition
           </button>
-          {dispositions.map((d) => (
+          {/* System statuses (Enfin Pin, Aged Lead) are set only by the
+              nightly aging job: listed only when it's the lead's current
+              status, so a rep can see it but never pick it. */}
+          {dispositions.filter((d) => !d.system_only || d.id === value).map((d) => (
             <button
               key={d.id}
               type="button"

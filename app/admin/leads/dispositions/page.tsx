@@ -6,7 +6,7 @@ export default async function DispositionsPage() {
   const supabase = await createClient();
   const { data: dispositions, error } = await supabase
     .from("dispositions")
-    .select("id, name, color, sort_order, is_default, special_only")
+    .select("id, name, color, sort_order, is_default, special_only, aging_role, system_only")
     .order("sort_order");
 
   if (error) {
@@ -24,7 +24,9 @@ export default async function DispositionsPage() {
         <p className="text-sm text-black/60 dark:text-white/60">
           Colors are used for map pins. Only one disposition can be the
           default for new leads. &quot;Special leads only&quot; statuses (like Dead
-          Lead) can only be used as a sub-dispo on special list leads.
+          Lead) can only be used as a sub-dispo on special list leads. Every
+          night, New Homeowner leads 90&ndash;180 days old become Enfin Pin and
+          181+ days become Aged Lead; those two can&apos;t be picked by hand.
         </p>
       </div>
 

@@ -107,6 +107,8 @@ export async function deleteDisposition(id: string): Promise<DispositionActionRe
   if (!session) return { ok: false, error: "Unauthorized" };
 
   const supabase = await createClient();
+  const { data: row } = await supabase.from("dispositions").select("aging_role").eq("id", id).maybeSingle();
+  if (row?.aging_role) return { ok: false, error: "Lead aging uses this status, so it can't be deleted." };
   const { error } = await supabase.from("dispositions").delete().eq("id", id);
 
   if (error) {

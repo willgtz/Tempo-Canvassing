@@ -8,6 +8,7 @@ type HistoryRow = {
   old_value: string | null;
   new_value: string | null;
   changed_at: string;
+  user_id: string | null;
   profiles: { full_name: string } | null;
 };
 
@@ -27,7 +28,7 @@ export async function GET(
   // naturally returns [] for a lead the caller can't see.
   const { data, error } = await supabase
     .from("lead_history")
-    .select("id, field_changed, old_value, new_value, changed_at, profiles!user_id(full_name)")
+    .select("id, field_changed, old_value, new_value, changed_at, user_id, profiles!user_id(full_name)")
     .eq("lead_id", id)
     .order("changed_at", { ascending: false });
 
@@ -42,7 +43,8 @@ export async function GET(
     oldValue: h.old_value,
     newValue: h.new_value,
     changedAt: h.changed_at,
-    authorName: h.profiles?.full_name ?? "Unknown",
+    // No user: an automatic change (the nightly lead-aging job).
+    authorName: h.profiles?.full_name ?? (h.user_id ? "Unknown" : "System"),
   }));
 
   return NextResponse.json(history);

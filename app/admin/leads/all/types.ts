@@ -25,4 +25,5 @@ export type Disposition = {
   name: string;
   color: string;
   sort_order: number;
+  system_only: boolean;
 };

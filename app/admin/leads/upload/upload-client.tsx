@@ -29,6 +29,7 @@ type Disposition = {
   color: string;
   is_default: boolean;
   special_only: boolean;
+  system_only: boolean;
 };
 
 type SpecialListOption = { id: string; name: string; color: string };
@@ -96,7 +97,7 @@ export function UploadLeadsClient({
 
   // Special-only sub-dispos (Dead Lead) are only offered for special lists.
   const availableDispositions = useMemo(
-    () => (listId ? dispositions : dispositions.filter((d) => !d.special_only)),
+    () => (listId ? dispositions : dispositions.filter((d) => !d.special_only)).filter((d) => !d.system_only),
     [dispositions, listId]
   );
   const dispositionIdByName = useMemo(

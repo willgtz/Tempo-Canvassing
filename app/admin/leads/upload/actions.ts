@@ -150,9 +150,10 @@ export async function commitLeadBatch(
 
   // Special-only sub-dispos (Dead Lead) can't go on regular leads; the
   // database rejects them too, this just falls back instead of failing.
-  const { data: dispositionRows } = await supabase.from("dispositions").select("id, special_only");
+  const { data: dispositionRows } = await supabase.from("dispositions").select("id, special_only, system_only");
+  // Enfin Pin / Aged Lead are set only by the nightly aging job.
   const allowedDispositionIds = new Set(
-    (dispositionRows ?? []).filter((d) => specialListId || !d.special_only).map((d) => d.id)
+    (dispositionRows ?? []).filter((d) => (specialListId || !d.special_only) && !d.system_only).map((d) => d.id)
   );
   const fileDispositionId = dispositionId && allowedDispositionIds.has(dispositionId) ? dispositionId : null;
 

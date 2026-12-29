@@ -185,7 +185,8 @@ export function LeadEditPanel({
               className="w-full rounded border border-black/15 px-2 py-1 text-sm dark:border-white/20 dark:bg-transparent"
             >
               <option value="">No disposition</option>
-              {dispositions.map((d) => (
+              {/* Enfin Pin / Aged Lead: set only by the nightly aging job. */}
+              {dispositions.filter((d) => !d.system_only || d.id === lead.disposition_id).map((d) => (
                 <option key={d.id} value={d.id}>
                   {d.name}
                 </option>

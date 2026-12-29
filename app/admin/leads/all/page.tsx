@@ -27,7 +27,7 @@ export default async function AllLeadsPage() {
           .order("id", { ascending: true })
           .range(from, to)
       ),
-      supabase.from("dispositions").select("id, name, color, sort_order").order("sort_order"),
+      supabase.from("dispositions").select("id, name, color, sort_order, system_only").order("sort_order"),
     ]);
 
   if (leadsError || dispositionsError) {

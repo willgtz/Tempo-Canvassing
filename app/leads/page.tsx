@@ -71,7 +71,7 @@ export default async function LeadsPage() {
         .order("id", { ascending: true })
         .range(from, to)
     ),
-    supabase.from("dispositions").select("id, name, color, sort_order, special_only").order("sort_order"),
+    supabase.from("dispositions").select("id, name, color, sort_order, special_only, system_only").order("sort_order"),
     // Same admin-configurable question list the iOS app's NewAppointmentSheet
     // renders — fetched once here (small, mostly-static, same treatment as
     // dispositions above) rather than lazily per-lead like notes/history.
